@@ -13,7 +13,7 @@ extends RefCounted
 const BASE_CARD_WIDTH: float = 120.0
 ## 缩放系数——老板 2026-11-28「战斗页面角色卡牌可以放大一点，现在太小了」。
 ## 所有几何常量都乘它，改一处即整体放大，不必逐个调。
-const CARD_SCALE: float = 1.35
+const CARD_SCALE: float = 0.86
 const CARD_WIDTH: float = BASE_CARD_WIDTH * CARD_SCALE
 const BASE_CARD_HEIGHT: float = 168.0
 const CARD_HEIGHT: float = BASE_CARD_HEIGHT * CARD_SCALE
@@ -51,7 +51,7 @@ const ICON_SLOT_TOP: float = 8.0 * CARD_SCALE
 const ICON_BACKING_INSET: float = 4.0 * CARD_SCALE
 
 ## 基准字号（pt——经 [code]CombatUiFont.font_size_responsive[/code] 分档）。
-const BASE_FONT_SIZE: int = 18
+const BASE_FONT_SIZE: int = 15
 
 ## === 视觉配色（集中定义——R-02 数据驱动条款）==============================
 
