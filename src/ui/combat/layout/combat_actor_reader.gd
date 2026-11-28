@@ -1,4 +1,8 @@
 extends RefCounted
+
+## 敌方运行时 ID 的基数与步长（[code]ai_roster_factory._create_by_id[/code] 的分配规律）。
+const ENEMY_ID_BASE: int = 100000
+const ENEMY_ID_STRIDE: int = 10000
 ## CombatActorReader —— 战场角色卡的取数入口（Sprint 18 / DEBT-CBT-018-1 残留闭环）。
 ##
 ## [b]职责[/b]：把「谁在场上 / 他有多少血和攻」的读取链路收敛到一处，供
@@ -92,9 +96,12 @@ func read_enemy_roster() -> Array:
 ## 查不到返回空串（卡面走占位色块）。
 func card_id(p_character_id: int) -> String:
 	var template: Variant = _template(p_character_id)
-	if template == null:
-		return ""
-	return str(_entry_raw(template, "card_id"))
+	if template != null:
+		return str(_entry_raw(template, "card_id"))
+	# 敌方没有卡种模板（[code]EnemyBattleState[/code] 只认 [code]template_id[/code]）——
+	# 直接拿它的模板 ID 当美术键，这样 [code]char_yao_shou_portrait_full.png[/code] 这类
+	# 敌人立绘能按同一套规律命中，不用给敌人另开一套命名。
+	return String(enemy_template_id(p_character_id))
 
 
 ## 角色卡 L2 侧栏的功法 / 法宝计数——[code]{gongfa, fabao}[/code]。
@@ -111,6 +118,32 @@ func binding_counts(p_character_id: int) -> Dictionary:
 
 
 ## Autoload [code]BindingManager[/code]（无 SceneTree 的纯单元测试里返回 null）。
+## 敌方运行时 ID → 敌方模板 ID（[code]yao_shou[/code]/[code]mo_xiu[/code] 这类）。
+## [br][code]character_id = 100000 + roster_idx * 10000[/code]（见 [code]ai_roster_factory[/code]），
+## 反算索引后从 [code]AISystem[/code] 名册取 [code]template_id[/code]；我方角色返回空串。
+func enemy_template_id(p_character_id: int) -> StringName:
+	if p_character_id < ENEMY_ID_BASE:
+		return &""
+	var ai: Node = _autoload(&"AISystem")
+	if ai == null or not ai.has_method(&"get_enemy_roster"):
+		return &""
+	var roster: Array = ai.call(&"get_enemy_roster")
+	var idx: int = (p_character_id - ENEMY_ID_BASE) / ENEMY_ID_STRIDE
+	if idx < 0 or idx >= roster.size():
+		return &""
+	var entry: Variant = roster[idx]
+	if entry == null:
+		return &""
+	return StringName(str(entry.get(&"template_id")))
+
+
+func _autoload(p_name: StringName) -> Node:
+	var loop: MainLoop = Engine.get_main_loop()
+	if not (loop is SceneTree):
+		return null
+	return (loop as SceneTree).root.get_node_or_null(NodePath(p_name))
+
+
 func _binding_manager() -> Node:
 	var loop: MainLoop = Engine.get_main_loop()
 	if not (loop is SceneTree):

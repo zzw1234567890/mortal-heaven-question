@@ -156,11 +156,11 @@ func _assert_methods(snapshot: Dictionary, label: String) -> void:
 
 
 # ============================================================================
-# 1. 方法面：20 公开 + 25 私有，签名逐位不变
+# 1. 方法面：21 公开 + 25 私有，签名逐位不变
 # ============================================================================
 
 func test_public_methods_locked() -> void:
-	assert_eq(EXPECTED_PUBLIC.size(), 20, "公开方法快照应 20 个")
+	assert_eq(EXPECTED_PUBLIC.size(), 21, "公开方法快照应 21 个（2026-11-28 新增 count_bound_slots）")
 	_assert_methods(EXPECTED_PUBLIC, "公开")
 
 

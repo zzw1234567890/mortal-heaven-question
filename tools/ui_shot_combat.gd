@@ -48,6 +48,7 @@ func _ready() -> void:
 func _run() -> void:
 	await _shoot(1920, 1080, "ui_shot_hand_1920")
 	await _shoot_hover(1920, 1080)
+	await _shoot_enemies()
 	await _shoot_deploy()
 	await _shoot(1280, 720, "ui_shot_hand_720")
 	await _shoot_actors()
@@ -176,6 +177,36 @@ func _shoot_deploy() -> void:
 	await _settle(6)
 	print("[shot-combat] 备战卡 5 张：立绘应为 cover 铺满，最后一张阵亡态盖灰罩")
 	await _capture("ui_shot_deploy_cards")
+	_force_window_size(1920, 1080)
+
+
+## 敌方卡立绘：敌人没有卡种模板，美术键是敌方模板 ID（yao_shou / mo_xiu …）。
+func _shoot_enemies() -> void:
+	await _clear()
+	_force_window_size(1920, 1080)
+	_holder = Control.new()
+	_holder.name = "EnemyShotHolder"
+	_holder.size = Vector2(1920, 1080)
+	add_child(_holder)
+	var box: HBoxContainer = HBoxContainer.new()
+	box.add_theme_constant_override(&"separation", 24)
+	box.position = Vector2(60.0, 160.0)
+	_holder.add_child(box)
+	var kinds: Array[StringName] = [&"yao_shou", &"mo_xiu", &"gui_xiu", &"san_xiu", &"jindan_leiling"]
+	var names: Array[String] = ["妖兽", "魔修", "鬼修", "散修", "金丹雷灵"]
+	for i: int in kinds.size():
+		var card: Control = CharacterCardScript.new()
+		box.add_child(card)
+		card.size = card.custom_minimum_size
+		card.set(&"portrait", PortraitScript.portrait_for(String(kinds[i])))
+		card.call(&"apply_name", names[i])
+		card.call(&"apply_hp", 18 + i * 4, 30 + i * 6)
+		card.call(&"apply_atk", 9 + i)
+		card.call(&"set_front_row", true)
+		card.call(&"set_bindings", 0, 0)
+		print("[shot-combat] enemy %s portrait=%s" % [str(kinds[i]), str(card.get(&"portrait") != null)])
+	await _settle(10)
+	await _capture("ui_shot_enemy_cards")
 	_force_window_size(1920, 1080)
 
 

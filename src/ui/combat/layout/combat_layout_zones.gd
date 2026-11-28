@@ -20,8 +20,10 @@ const HandAreaScript: GDScript = preload("res://src/ui/combat/layout/hand_area.g
 
 ## 区域高度比例（1920×1080 基准 → anchor 百分比）。
 const TOPBAR_HEIGHT_RATIO: float = 60.0 / 1080.0
-const ENEMY_AREA_HEIGHT_RATIO: float = 340.0 / 1080.0
-const ALLY_AREA_HEIGHT_RATIO: float = 340.0 / 1080.0
+const ENEMY_AREA_HEIGHT_RATIO: float = 280.0 / 1080.0
+const ALLY_AREA_HEIGHT_RATIO: float = 290.0 / 1080.0
+## 中线（敌我分界）位置比例——对手手牌不展示，中线可以上提，把中间的空档压掉（老板 2026-11-28）。
+const MIDLINE_RATIO: float = (TOPBAR_HEIGHT_RATIO * 1080.0 + 280.0) / 1080.0
 const BOTTOMBAR_HEIGHT_RATIO: float = 180.0 / 1080.0
 ## 中线颜色（UX「全宽 1px 淡墨」）。
 const MIDLINE_COLOR: Color = Color(0.30, 0.30, 0.32, 0.6)
@@ -31,8 +33,8 @@ const ZONE_SPECS: Array = [
 	["TopBar", 0.0, 0.0, 1.0, TOPBAR_HEIGHT_RATIO],
 	["EnemyArea", 0.0, TOPBAR_HEIGHT_RATIO, 1.0,
 			TOPBAR_HEIGHT_RATIO + ENEMY_AREA_HEIGHT_RATIO],
-	["Midline", 0.0, 0.5, 1.0, 0.5],
-	["AllyArea", 0.0, 0.5, 1.0, 0.5 + ALLY_AREA_HEIGHT_RATIO],
+	["Midline", 0.0, MIDLINE_RATIO, 1.0, MIDLINE_RATIO],
+	["AllyArea", 0.0, MIDLINE_RATIO, 1.0, MIDLINE_RATIO + ALLY_AREA_HEIGHT_RATIO],
 	["BottomBar", 0.0, 1.0 - BOTTOMBAR_HEIGHT_RATIO, 1.0, 1.0],
 ]
 

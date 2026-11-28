@@ -35,7 +35,7 @@ const BOTTOMBAR_GAP: float = 8.0
 ## 相邻卡水平间距 = 卡宽 × 该比例——0.667 即「每张遮住前一张 1/3」。
 const SPACING_RATIO: float = 2.0 / 3.0
 ## 手牌基准线：屏幕高度的这个比例（「屏幕中下」）。
-const HAND_BASE_Y_RATIO: float = 0.70
+const HAND_BASE_Y_RATIO: float = 0.755
 ## 扇形单侧最大转角（度）——角度随索引线性张开。
 const FAN_HALF_ANGLE_DEG: float = 7.0
 ## 扇形中心抬升量（卡高的比例）——中心最高、两端落回基准线。

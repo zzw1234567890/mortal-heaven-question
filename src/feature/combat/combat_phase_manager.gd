@@ -96,7 +96,10 @@ func enter_phase(phase: int) -> void:
 		PHASE_ATTACK_DECLARATION:
 			# 玩家主动阶段——不自动推进，等待 confirm_attack_targets()
 			# AC-012：空队列空真——_validate_transition 已放行，但仍需手动调用 advance_phase
-			pass
+			# 本作 UI 只有「结束出牌」一个确认按钮，没有「确认攻击」——攻击队列为空时
+			# 停在 3 就是死局（玩家点不动、敌方也不动）。空队列即自动放行到结算。
+			if _parent.get("_attack_queue").is_empty():
+				_schedule_auto_advance()
 		PHASE_ATTACK_RESOLUTION:
 			# 按速度排序依次结算
 			_parent.call("_resolve_attack_queue")

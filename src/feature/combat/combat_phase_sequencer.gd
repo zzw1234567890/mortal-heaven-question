@@ -127,9 +127,6 @@ func confirm_end_turn() -> bool:
 		return false
 	_parent.set("_player_confirmed_end", true)
 	return advance_phase()
-	_parent.set("_player_confirmed_end", true)
-	return advance_phase()
-
 
 ## 玩家确认攻击目标——UI "确认攻击"按钮触发。[br]
 ## 设置 [_player_confirmed_attack_skip] 标志后调用 [method advance_phase]。[br]
