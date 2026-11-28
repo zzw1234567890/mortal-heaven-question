@@ -148,4 +148,4 @@ static func card_overlap_offset(total_cards: int, card_width: float) -> float:
 static func hand_card_z_index(index: int, total_cards: int) -> int:
 	if total_cards <= 0:
 		return 0  # 守卫：空手牌 z=0（自洽——非负契约）
-	return (total_cards - 1) - absi(2 * index - (total_cards - 1)) / 2
+	return index  # 越靠右越在上：叠放像摊牌，右键/中间卡不会被邻居盖住半张

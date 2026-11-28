@@ -224,11 +224,11 @@ func test_rest_body_matches_formula_wording() -> void:
 # AC-11（视觉通道的几何部分）：弹窗在节点附近、不覆盖全屏
 # ═══════════════════════════════════════════════════════════════════════════════
 
-func test_popup_position_offsets_from_node_center() -> void:
+func test_popup_position_is_centered_in_host() -> void:
 	var host := Vector2(1920, 1080)
-	var pos: Vector2 = Rules.popup_position(Vector2(800, 500), Rules.POPUP_SIZE, host)
-	assert_true(pos.x > 800.0, "弹窗应在节点右侧（不盖住节点）")
-	assert_true(pos.y > 500.0, "弹窗应在节点下方")
+	var pos: Vector2 = Rules.popup_position(Vector2(120, 90), Rules.POPUP_SIZE, host)
+	assert_almost_eq(pos.x, (1920.0 - Rules.POPUP_SIZE.x) * 0.5, 0.001, "弹窗应水平居中（不再贴节点）")
+	assert_almost_eq(pos.y, (1080.0 - Rules.POPUP_SIZE.y) * 0.5, 0.001, "弹窗应垂直居中")
 	assert_true(pos.x + Rules.POPUP_SIZE.x <= host.x, "右边界不得越出视口")
 
 

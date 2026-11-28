@@ -41,6 +41,9 @@ const OVERFLOW_HINT_FADE_SEC: float = 2.0
 const ENEMY_BACK_TOP_RATIO: float = 0.12
 const EMPTY_HINT_TEXT: String = "无手牌"
 const OVERFLOW_HINT_TEXT: String = "手牌已满，卡牌进入弃牌堆"
+## 备战阶段（未开战）——手牌区此时不该露出来。
+const PHASE_PREPARATION: int = 0
+
 const HINT_FONT_SIZE: int = 14
 const HINT_COLOR: Color = Color(0.80, 0.80, 0.82)
 
@@ -185,6 +188,8 @@ func apply_affordability(affordable_by_index: Array) -> void:
 
 ## 应用阶段（phase_changed 载荷——阶段 2 外灵能预览 / 阶段 2 内费用灰显）。
 func apply_phase(new_phase: int) -> void:
+	# 备战（阶段 0）时手牌区整块收起：此时玩家还在选人，屏幕上不该出现手牌。
+	visible = new_phase != PHASE_PREPARATION
 	_phase = new_phase
 	_card_nodes.call(&"apply_phase", _cards, new_phase)
 

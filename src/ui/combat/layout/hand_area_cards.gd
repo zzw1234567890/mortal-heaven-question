@@ -36,10 +36,18 @@ func _init(p_parent: Control) -> void:
 func sync(p_cards: Array, p_phase: int, p_selected_id: int) -> void:
 	if _parent == null:
 		return
-	while _parent.get_child_count() > p_cards.size():
-		var extra: Node = _parent.get_child(_parent.get_child_count() - 1)
-		_parent.remove_child(extra)
-		extra.queue_free()
+	# 按「快照里还在的节点」清场，而不是按数量砍尾巴：按数量砍会砍掉最后一张好牌，
+	# 而打出去的那张（在中间）节点留下来变幽灵——屏幕上多出几张点不动的牌。
+	var keep: Array = []
+	for entry: Variant in p_cards:
+		if entry is Dictionary:
+			var kept: Variant = (entry as Dictionary).get("node", null)
+			if is_instance_valid(kept):
+				keep.append(kept)
+	for child: Node in _parent.get_children():
+		if not keep.has(child):
+			_parent.remove_child(child)
+			child.queue_free()
 	for i: int in range(p_cards.size()):
 		if not (p_cards[i] is Dictionary):
 			continue

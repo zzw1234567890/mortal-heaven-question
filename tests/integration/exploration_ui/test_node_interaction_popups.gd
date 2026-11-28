@@ -406,13 +406,13 @@ func test_popup_shows_blur_mask_at_forty_percent() -> void:
 			Rules.BLUR_AMOUNT, 0.001, "模糊强度应为 40%（GDD §4）")
 
 
-func test_popup_is_positioned_near_node_not_centered_fullscreen() -> void:
+func test_popup_is_centered_in_host() -> void:
 	host.on_node_interaction(201, &"shop")
 	var popup: Control = host.get_node(NodePath("NodeInteractionPopup")) as Control
-	# 节点 201 → renderer stub 坐标 (160, 260)；弹窗应在节点附近而非屏幕正中
-	var anchor: Vector2 = renderer.get_node_position(201)
-	assert_true(popup.position.distance_to(anchor) < 400.0,
-			"弹窗应定位在节点附近（不覆盖全屏）")
+	# 老板 2026-11-28：确认弹框一律居中（原先贴节点，节点在四角时弹窗跟着跑）。
+	assert_almost_eq(popup.position.x, (host.size.x - popup.size.x) * 0.5, 1.0, "弹窗应水平居中")
+	assert_almost_eq(popup.position.y, (host.size.y - popup.size.y) * 0.5, 1.0, "弹窗应垂直居中")
+	assert_true(popup.size.x < host.size.x, "弹窗宽度应小于宿主")
 	assert_true(popup.size.x < host.size.x, "弹窗宽度应小于宿主")
 
 
