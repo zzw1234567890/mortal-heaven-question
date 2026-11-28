@@ -76,6 +76,8 @@ var _layout: RefCounted = null
 ## 节点池与三态视觉模块。
 var _card_nodes: RefCounted = null
 ## 键盘确认出口模块（卡的回车/空格 → 交互接线）。
+## 上一次 [method apply_hand] 的快照——尺寸到位后要拿它重排。
+var _last_cards: Array = []
 var _keyboard: RefCounted = null
 
 
@@ -91,6 +93,10 @@ func _build() -> void:
 	card_parent = Control.new()
 	card_parent.name = "CardParent"
 	card_parent.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# 卡节点用整幅矩形铺满手牌区：容器自己是 0×0 时，卡在「尺寸还没写进来」的那一帧
+	# 会被算到原点附近，之后没人再排一次，屏幕上就多出一叠贴在左上角的卡。
+	card_parent.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	resized.connect(_on_resized)
 	add_child(card_parent)
 	empty_hint = _make_hint("EmptyHint", EMPTY_HINT_TEXT)
 	overflow_hint = _make_hint("OverflowHint", OVERFLOW_HINT_TEXT)
@@ -148,7 +154,16 @@ func set_reduce_motion(reduce_motion: bool) -> void:
 ## 应用手牌快照（战斗系统 hand_changed 载荷组装后传入）。[br]
 ## [param cards]: Array[Dictionary]——每项 [code]{name, cost, rarity, type}[/code]；
 ## 可负担性单独经 [method apply_affordability] 批量写入（费用系统驱动）。
+## 手牌区尺寸变了（首帧从 0×0 拿到真实尺寸）——按上一次的快照重排一遍。
+func _on_resized() -> void:
+	if _last_cards.is_empty():
+		return
+	apply_hand(_last_cards)
+
+
 func apply_hand(cards: Array) -> void:
+	_last_cards = cards
+
 	_cards = []
 	for entry: Dictionary in cards:
 		_cards.append(entry.duplicate(true))  # 深拷贝——不污染调用方原字典

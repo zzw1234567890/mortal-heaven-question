@@ -70,6 +70,12 @@ func relayout(p_cards: Array) -> void:
 		var node: Control = entry[1]
 		var target: Dictionary = _target_of(index, p_cards.size())
 		# rotation / z_index 瞬态直设（仅 position 走 tween——旋转与层序无需动画）
+		if bool(node.get_meta(&"fresh_placement", false)):
+			# 新卡没有起跳点——直接落到终位，别演「从原点飞过来」。
+			node.remove_meta(&"fresh_placement")
+			node.position = _lifted(_to_top_left(target, node), node)
+			node.z_index = _z_of(node, index, p_cards.size())
+			continue
 		node.rotation = target["rotation"]
 		node.z_index = _z_of(node, index, p_cards.size())
 		_rearrange_tween.tween_property(node, "position",
@@ -84,6 +90,7 @@ func apply_positions(p_cards: Array) -> void:
 		if node == null:
 			continue
 		var target: Dictionary = _target_of(i, p_cards.size())
+		node.remove_meta(&"fresh_placement")
 		node.position = _lifted(_to_top_left(target, node), node)
 		node.rotation = target["rotation"]
 		node.z_index = _z_of(node, i, p_cards.size())

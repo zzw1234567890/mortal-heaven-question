@@ -49,6 +49,9 @@ func sync(p_cards: Array, p_phase: int, p_selected_id: int) -> void:
 			node = CardScript.new()
 			node.name = "Card%d" % i
 			_parent.add_child(node)
+			# 新建的卡稍后由 [HandAreaLayout.relayout] 直接落位：它没有「上一帧位置」，
+			# 让它从默认 (0,0) tween 到目标，肉眼看到的就是「所有牌从左上角飞过来」。
+			node.set_meta(&"fresh_placement", true)
 			data["node"] = node
 		node.set_card_data(int(data.get("card_instance_id", -1)),
 				str(data.get("name", "")), int(data.get("cost", 0)),
