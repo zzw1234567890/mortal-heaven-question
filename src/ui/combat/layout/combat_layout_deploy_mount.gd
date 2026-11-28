@@ -38,8 +38,9 @@ func build() -> void:
 	panel.anchor_right = 1.0
 	panel.anchor_top = 0.0
 	panel.anchor_bottom = 1.0
-	panel.offset_left = OFFSET_LEFT
-	panel.offset_top = OFFSET_TOP
+	# 位置由面板自己按内容尺寸居中（DeployPanel._relayout）——这里只给满屏锚点。
+	panel.offset_left = 0.0
+	panel.offset_top = 0.0
 	panel.visible = false
 	_layout.add_child(panel)
 

@@ -295,6 +295,25 @@ func _relayout() -> void:
 	confirm_button.position = Vector2(0, button_y)
 	back_button.position = Vector2(View.BUTTON_WIDTH + 16.0, button_y)
 	custom_minimum_size = Vector2(700, button_y + View.BUTTON_HEIGHT)
+	_center_in_host(Vector2(700.0, button_y + View.BUTTON_HEIGHT))
+
+
+## 把面板块居中到宿主（老板 2026-11-28：「确认页面要居中，不要放左上角」）。
+## [br]面板是满屏锚点 + 内容尺寸自定义，所以居中只能靠四个 offset 反推；
+## 取不到宿主尺寸时退回左上角（不影响逻辑，只是位置难看）。
+func _center_in_host(p_block: Vector2) -> void:
+	var host: Control = get_parent() as Control
+	if host == null:
+		return
+	var area: Vector2 = host.size
+	if area.x <= 0.0 or area.y <= 0.0:
+		return
+	var left: float = maxf((area.x - p_block.x) * 0.5, 0.0)
+	var top: float = maxf((area.y - p_block.y) * 0.5, 0.0)
+	offset_left = left
+	offset_top = top
+	offset_right = left + p_block.x
+	offset_bottom = top + p_block.y
 
 
 ## 按角色 ID 取快照条目（找不到返回空字典）。
