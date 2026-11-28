@@ -164,6 +164,12 @@ func place(p_popup: Control, p_node_id: int) -> void:
 	if p_popup == null:
 		return
 	var host_size: Vector2 = host.size if host != null else Vector2.ZERO
+	# 宿主还没布局（进图第一帧）时 [code]size[/code] 是 0——直接拿它算居中会夹到左上角，
+	# 正是老板截图里「确认框跑到左上角」。兜底顺序：舞台自身 → 视口可见矩形。
+	if host_size.x <= 0.0 or host_size.y <= 0.0:
+		var tree: SceneTree = Engine.get_main_loop() as SceneTree
+		if tree != null:
+			host_size = tree.root.get_visible_rect().size
 	var popup_size: Vector2 = Rules.POPUP_SIZE
 	if renderer == null or p_node_id < 0:
 		p_popup.position = Rules.popup_position(host_size * 0.5, popup_size, host_size)

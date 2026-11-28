@@ -70,6 +70,11 @@ var _pending_replace_id: int = -1
 var _pending_replaced_id: int = -1
 
 
+
+## 可见性一变就重排（居中要在面板真正打开、宿主有尺寸之后才算得准）。
+func _notification(p_what: int) -> void:
+	if p_what == NOTIFICATION_VISIBILITY_CHANGED:
+		_on_visibility_changed()
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	_build()
@@ -301,13 +306,21 @@ func _relayout() -> void:
 ## 把面板块居中到宿主（老板 2026-11-28：「确认页面要居中，不要放左上角」）。
 ## [br]面板是满屏锚点 + 内容尺寸自定义，所以居中只能靠四个 offset 反推；
 ## 取不到宿主尺寸时退回左上角（不影响逻辑，只是位置难看）。
+## 可见时重排一次：宿主尺寸可能要等布局结束才有值，打开那一帧必须重算居中。
+func _on_visibility_changed() -> void:
+	if visible:
+		_relayout()
+
+
 func _center_in_host(p_block: Vector2) -> void:
 	var host: Control = get_parent() as Control
 	if host == null:
 		return
 	var area: Vector2 = host.size
+	# 面板在 _init 阶段就 build 好，那时宿主还没布局（size 为 0）——退回视口尺寸，
+	# 否则居中会静默落成 (0,0)，表现就是「确认页还在左上角」。
 	if area.x <= 0.0 or area.y <= 0.0:
-		return
+		area = get_viewport_rect().size
 	var left: float = maxf((area.x - p_block.x) * 0.5, 0.0)
 	var top: float = maxf((area.y - p_block.y) * 0.5, 0.0)
 	offset_left = left

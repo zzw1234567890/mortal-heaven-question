@@ -281,18 +281,17 @@ static func rest_heal_amount(lost_hp_total: int) -> int:
 ## [b]返回[/b]: 弹窗左上角坐标（已 clamp 到边距内）。
 static func popup_position(anchor: Vector2, popup_size: Vector2,
 		host_size: Vector2) -> Vector2:
-	var target: Vector2 = anchor + POPUP_OFFSET
+	# 老板 2026-11-28：确认弹框（战斗 / 坊市 / 灵泉这类「点了节点再确认」）一律居中。
+	# 原先贴节点摆，节点落在四角时弹窗跟着跑到角上，读起来像浮签。
+	# [param anchor] 保留在签名里：宿主尺寸不可用时退回「贴节点」的老兜底，
+	# 也留给以后需要贴着地形提示的场景。
+	var target: Vector2 = (host_size - popup_size) * 0.5
+	if host_size.x <= 0.0 or host_size.y <= 0.0:
+		target = anchor + POPUP_OFFSET
 	var max_x: float = maxf(host_size.x - popup_size.x - EDGE_MARGIN, EDGE_MARGIN)
 	var max_y: float = maxf(host_size.y - popup_size.y - EDGE_MARGIN, EDGE_MARGIN)
-	# 右/下越界时翻转到节点左侧/上方（避免弹窗盖住节点本体）
-	if target.x > max_x:
-		target.x = anchor.x - popup_size.x - POPUP_OFFSET.x
-	if target.y > max_y:
-		target.y = anchor.y - popup_size.y - POPUP_OFFSET.y
 	target.x = clampf(target.x, EDGE_MARGIN, max_x)
 	target.y = clampf(target.y, EDGE_MARGIN, max_y)
 	return target
 
 
-## === 内部 ================================================================
-## 名册条目的双形态读取已随战斗预览内核移到 [NodeCombatPreviewRules]。

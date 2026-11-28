@@ -60,6 +60,8 @@ func show_panel(p_max_deploy: int, p_realm_id: int, p_battle_title: String) -> v
 	panel.call(&"set_battle_title", p_battle_title)
 	panel.call(&"load_roster", p_max_deploy, p_realm_id)
 	panel.visible = true
+	# 打开那一帧再算一次居中：_init 阶段宿主还没布局，尺寸全是 0。
+	panel.call(&"_relayout")
 
 
 ## 关闭面板（确认出战 / 返回探索后由上层调用）。

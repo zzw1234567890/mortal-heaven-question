@@ -156,6 +156,10 @@ func apply_hand(cards: Array) -> void:
 	_connect_card_signals()
 	empty_hint.visible = _cards.is_empty()
 	_relayout()
+	# 进战斗的那一帧 HandArea 往往还是 0×0（布局尚未跑），[method _relayout] 会把四张卡
+	# 全算到 (0,0)——就是老板截图里左上角那叠「多出来的牌」。等一帧再排一次。
+	if size.x <= 0.0:
+		call_deferred(&"_relayout")
 
 
 ## 批量写入可负担性（费用系统 cost_changed 驱动——灰显判定）。[br]
