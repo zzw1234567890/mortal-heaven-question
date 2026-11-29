@@ -100,6 +100,11 @@ func ally_at(p_global_pos: Vector2) -> int:
 	return int(_assembly.call(&"ally_at", p_global_pos))
 
 
+## 某角色卡的全局矩形（拖拽落点高亮用；无卡返回空矩形）。
+func target_rect(p_character_id: int) -> Rect2:
+	return _assembly.call(&"target_rect", p_character_id)
+
+
 ## 切换当前操作角色（施法者）。
 func select_actor(p_character_id: int) -> bool:
 	return bool(_assembly.call(&"select_actor", p_character_id))

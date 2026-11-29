@@ -204,6 +204,11 @@ func get_card(character_id: int) -> Control:
 	return _roster.call(&"get_card", character_id) as Control
 
 
+## 某角色卡的全局矩形（拖拽落点高亮用；无卡返回空矩形）。
+func target_rect(character_id: int) -> Rect2:
+	return _roster.call(&"target_rect", character_id)
+
+
 ## 已建卡数量（两侧合计——测试断言用）。
 func card_count() -> int:
 	return int(_roster.call(&"count"))

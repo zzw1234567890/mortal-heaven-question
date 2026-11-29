@@ -4,9 +4,11 @@ extends Control
 ##
 ## [b]职责[/b]：把鼠标事件变成出牌请求——[br]
 ##   1. 按下手牌：[code]press[/code] 记卡与位置；[br]
-##   2. 移动 ≥8px（[constant CombatDragRules.DRAG_THRESHOLD]）→ 进入拖拽；[br]
+##   2. 移动 ≥8px（[constant CombatDragRules.DRAG_THRESHOLD]）→ 进入拖拽，
+##      并起幽灵跟手 + 标出合法落点（[code]CombatDragVisual[/code]）；[br]
 ##   3. 释放：<8px 视为[b]点击[/b]（点卡 = 选中 / 再点同一张 = 确认；点敌方 = 选目标）；
-##      越过阈值视为[b]拖拽[/b]（释放到敌方目标 = 出牌；释放到空白 = 取消）；[br]
+##      越过阈值视为[b]拖拽[/b]（释放到合法目标 = 出牌；拖到友方而卡不是治友方的 =
+##      切换施法者；释放到空白 = 取消）；[br]
 ##   4. 点我方角色卡 = 切换当前操作角色（施法者）；[br]
 ##   5. 被拒 → 调 [code]hint_printer[/code] 显示提示（费用不足等）。[br]
 ## [br][b]为什么单独成节点[/b]：手势语义归 [code]CombatPlayFlow[/code]（纯类），
@@ -27,6 +29,8 @@ const FlowScript := preload("res://src/ui/combat/shared/combat_play_flow.gd")
 const GestureScript := preload("res://src/ui/combat/interaction/combat_gesture_model.gd")
 ## 手势数据供给（目标词 / 可负担 / 敌方命中）。
 const ProviderScript := preload("res://src/ui/combat/interaction/combat_play_provider.gd")
+## 拖拽视觉（幽灵跟手 + 落点高亮——需求 4）。
+const DragVisualScript := preload("res://src/ui/combat/interaction/combat_drag_visual.gd")
 ## 结果字典工具（判成功 / 取提示文本）。
 const PlayResultScript := preload("res://src/feature/combat/combat_play_result.gd")
 ## 手牌弧形规则（借它算「可用底边」＝底栏上沿，用于底栏避让）。
@@ -57,6 +61,8 @@ var _flow: RefCounted = null
 var _provider: RefCounted = null
 ## 按压状态机。
 var _gesture: RefCounted = GestureScript.new()
+## 拖拽视觉（幽灵 + 落点高亮）。
+var _visual: RefCounted = DragVisualScript.new()
 ## 提示回调——[code]func(message: String) -> void[/code]（空则静默）。
 var _hint_printer: Callable = Callable()
 ## 是否启用（场景未就绪 / 面板打开时可由上层关掉）。
@@ -66,6 +72,11 @@ var _enabled: bool = true
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# 幽灵要画在整块战场之上——本层是覆盖全屏的节点，挂在自己之下即可（本层
+	# 已经被 [code]_place_in_tree[/code] 摆在角色卡与手牌之上）。必须在这里建：
+	# [method setup] 里 [code]_layout[/code] 已就绪，但幽灵的父节点是本层自己，
+	# 与门面何时注入无关。
+	_visual.call(&"attach", self, null, null)
 
 
 ## 注入门面与提示回调。[br]
@@ -79,6 +90,8 @@ func setup(p_layout: Variant, p_hint_printer: Callable = Callable()) -> void:
 	_provider.call(&"setup", p_layout, _cost_source())
 	_flow = FlowScript.new()
 	_flow.call(&"setup", _controller, _provider)
+	# 视觉层同样在注入后才认识门面与供给（它要问「这张卡能不能放这儿」「那个人在哪」）。
+	_visual.call(&"attach", self, p_layout, _provider)
 
 
 ## 启用 / 停用输入（模态面板打开时由上层关掉——避免点穿）。
@@ -86,6 +99,7 @@ func set_enabled(p_enabled: bool) -> void:
 	_enabled = p_enabled
 	if not p_enabled:
 		_gesture.call(&"cancel")
+		_visual.call(&"end")
 
 
 ## 是否启用（测试探针）。
@@ -96,6 +110,11 @@ func is_enabled() -> bool:
 ## 手势语义实例（测试可直接驱动，不经鼠标事件）。
 func get_flow() -> RefCounted:
 	return _flow
+
+
+## 拖拽视觉实例（测试与截图取证直接读它的探针：幽灵文本 / 高亮矩形）。
+func get_drag_visual() -> RefCounted:
+	return _visual
 
 
 ## 全局坐标 → 命中结果 [code]{card_id, enemy_id, ally_id}[/code]（未命中为 -1）。[br]
@@ -146,16 +165,25 @@ func _handle_button(event: InputEventMouseButton) -> void:
 	elif button.button_index == MOUSE_BUTTON_RIGHT and button.pressed:
 		# 右键取消（UX #9：右键/ESC 取消当前选择）
 		_gesture.call(&"cancel")
+		_visual.call(&"end")
 		if _flow != null:
 			_flow.call(&"cancel")
 		accept_event()
 
 
-## 鼠标移动——刚越过 8px 阈值时不做额外事（拖拽视觉归后续 story），
-## 只把状态机推进到「拖拽中」，释放时据此区分点击/拖拽。
+## 鼠标移动——刚越过 8px 阈值时起幽灵（需求 4：拖起来要有看得见的反馈），
+## 之后每一帧跟手 + 按落点合法性标高亮。[br]
+## [br][b]视觉与判定走同一个判据[/b]：高亮问的是
+## [code]CombatPlayProvider.is_valid_drop_target[/code]，与释放时 [code]drop[/code]
+## 走的是同一个方法——高亮了却不生效（或反之）是把玩家当试错机器。
 func _handle_motion(event: InputEventMouseMotion) -> void:
 	if bool(_gesture.call(&"is_pressed")):
-		_gesture.call(&"move", event.global_position)
+		if bool(_gesture.call(&"move", event.global_position)):
+			_visual.call(&"begin", int(_gesture.call(&"pressed_card_id")),
+					event.global_position)
+		if bool(_gesture.call(&"is_dragging")):
+			_visual.call(&"follow", int(_gesture.call(&"pressed_card_id")),
+					event.global_position)
 		return
 	# 没按下时顺带维护悬停态：手牌是叠着排的，悬停卡要抬起来并置顶，
 	# 否则被邻居遮住 1/3 的卡永远看不全（老板 2026-11-28 的诉求）。
@@ -175,20 +203,33 @@ func _set_hovered(p_card_instance_id: int) -> void:
 ## 释放——按状态机结果分流为点击或拖拽。[br]
 ## [br][b]阶段已离开出牌则整体作废[/b]（GDD §边缘情况「拖拽中阶段切换 → 无效释放」）：
 ## 按压发生在阶段 2、释放时已是敌方行动——这次手势不能生效，否则玩家能在
-## 敌方回合里出一张牌。手势状态机一并复位，避免残留的按压态污染下一次操作。
+## 敌方回合里出一张牌。手势状态机与幽灵一并复位，避免残留的按压态污染下一次操作。[br]
+## [br][b]落点取「命中角色」而不是「敌方」[/b]：拖到友方身上的分流（治友方的卡选目标 /
+## 其余卡切施法者）由 [code]CombatPlayFlow.drop[/code] 判——本层不做这个判定，
+## 只把命中的人交上去（判定只此一份）。
 func _release(p_global_pos: Vector2) -> void:
 	if not _is_play_phase():
 		_gesture.call(&"cancel")
+		_visual.call(&"end")
 		return
 	var outcome: Dictionary = _gesture.call(&"release")
+	_visual.call(&"end")
 	var kind: int = int(outcome.get("kind", GestureScript.KIND_NONE))
 	var card_id: int = int(outcome.get("card_id", -1))
 	if kind == GestureScript.KIND_NONE:
 		return
 	if kind == GestureScript.KIND_DRAG:
-		_act(_flow.call(&"drop", card_id, _enemy_at(p_global_pos)))
+		_act(_flow.call(&"drop", card_id, _target_at(p_global_pos)))
 		return
 	_action_at(p_global_pos, card_id)
+
+
+## 释放位置命中的角色 ID（敌方或我方；无命中 -1）。
+func _target_at(p_global_pos: Vector2) -> int:
+	var enemy_id: int = _enemy_at(p_global_pos)
+	if enemy_id >= 0:
+		return enemy_id
+	return _ally_at(p_global_pos)
 
 
 ## 点击分流：手牌 > 我方角色 > 敌方目标 > 空白。
@@ -223,6 +264,18 @@ func _act(p_outcome: Dictionary) -> void:
 		_hint("出牌成功")
 		# 手牌已变（卡离手），通知接线层重画——输入层不持有手牌区。
 		play_committed.emit()
+	elif status == FlowScript.STATUS_ACTOR_PICKED:
+		# 拖到友方身上而卡不是治友方的 → 换这个人行动（与点我方角色同一语义）。
+		# 真正的切换在本层调门面——手势语义是纯类，不碰节点（见 flow 类文档）。
+		_switch_actor(int(result.get("character_id", -1)))
+
+
+## 切换当前操作角色（拖到友方角色上时走这条；与点击路径同一个出口）。
+func _switch_actor(p_character_id: int) -> void:
+	if p_character_id < 0 or _layout == null:
+		return
+	if bool(_layout.call(&"select_actor", p_character_id)):
+		_hint("%s 开始行动" % _actor_label(p_character_id))
 
 
 # === 内部 =====================================================================

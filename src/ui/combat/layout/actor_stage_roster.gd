@@ -114,6 +114,18 @@ func ally_at(p_global_pos: Vector2) -> int:
 	return _hit(ally_cards, p_global_pos)
 
 
+## 某角色卡的全局矩形（拖拽落点高亮用；无卡 / 未建卡返回空矩形）。[br]
+## [br][b]为什么由节点表回答「我在哪」[/b]：角色卡的位置是排布算出来的，只有
+## 持有节点的这一层知道；让战场层各自算一遍会与真实布局漂移（高亮框套歪）。[br]
+## [br][b]空矩形 = 不高亮[/b]：调用方（[code]CombatDragVisual[/code]）据此撤掉高亮，
+## 与「落点无效」是同一个视觉后果——本来也不该有框。
+func target_rect(p_character_id: int) -> Rect2:
+	var card: Control = get_card(p_character_id)
+	if card == null:
+		return Rect2()
+	return card.get_global_rect()
+
+
 # === 内部 =====================================================================
 
 ## 建一张卡：初始渲染快照（HP/ATK）+ 注册。

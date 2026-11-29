@@ -140,3 +140,36 @@ func test_overlay_is_wired_with_the_pill_use_settlement_layer() -> void:
 	assert_not_null(overlay.pill_use, "装配点应把丹药结算层交给覆盖层")
 	assert_true(overlay.pill_use.has_method(&"use_entry"),
 			"结算层应具备 use_entry 入口")
+
+
+func test_overlay_is_wired_with_the_equip_settlement_layer() -> void:
+	## [b]回归用例[/b]：主菜单装配覆盖层时把「装佩 / 卸下」的结算层也接上。[br]
+	## [br][b]为什么值得单测[/b]：同上一类缺陷——漏接这条依赖不报错，
+	## 角色状态页的确认会静默落空（玩家选了「装入哪位道友」什么也不发生），
+	## 而界面上没有任何线索。
+	# Arrange + Act
+	menu._on_inventory_pressed()
+	# Assert
+	var overlay: Control = menu._inventory_screens
+	assert_not_null(overlay, "前置：点击后应创建界面")
+	if overlay == null:
+		return
+	assert_not_null(overlay.character_equip, "装配点应把装佩结算层交给覆盖层")
+	assert_true(overlay.character_equip.has_method(&"equip"), "结算层应具备 equip 入口")
+	assert_true(overlay.character_equip.has_method(&"unequip"), "结算层应具备 unequip 入口")
+
+
+func test_equip_settlement_layer_gets_the_binding_manager() -> void:
+	## 装佩结算层必须[b]拿着真实的绑定系统[/b]——它是唯一的写法入口。[br]
+	## [br][b]为什么单锁这一条依赖[/b]：漏传它时结算层会退到「链路未就绪」，
+	## 玩家的每一次装佩都收到同一句拒绝，而代码看起来完全正常。
+	# Arrange + Act
+	menu._on_inventory_pressed()
+	# Assert
+	var overlay: Control = menu._inventory_screens
+	if overlay == null or overlay.character_equip == null:
+		assert_not_null(null, "前置：装佩结算层应已装配")
+		return
+	assert_eq(overlay.character_equip.get(&"binding_manager"),
+			overlay.get_node_or_null(^"/root/BindingManager"),
+			"结算层应拿到 /root/BindingManager")

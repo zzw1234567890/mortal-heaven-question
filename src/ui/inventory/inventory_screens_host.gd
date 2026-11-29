@@ -41,6 +41,8 @@ const InventoryScript := preload("res://src/ui/inventory/inventory_screen.gd")
 const StatusScript := preload("res://src/ui/inventory/character_status_screen.gd")
 ## 背包内使用丹药的结算层（本宿主是它在生产路径上的唯一调用方）。
 const PillUseScript := preload("res://src/feature/inventory/inventory_pill_use.gd")
+## 角色装佩 / 卸下的结算层（角色状态页的确认 → 走它；本宿主同样是唯一调用方）。
+const EquipScript := preload("res://src/feature/inventory/character_equip.gd")
 ## 输入锁持有者（申请 / 释放 / 退场兜底——见类文档「输入锁拆出去了」）。
 const InputLockScript := preload("res://src/ui/inventory/inventory_input_lock.gd")
 
@@ -68,6 +70,8 @@ var input_manager: Node:
 			_lock.call(&"set_input_manager", value)
 ## 丹药结算层（null 时本地 new——它自己去找 Autoload，全缺时其写入返回失败）。
 var pill_use: RefCounted = null
+## 装佩 / 卸下结算层（同上——注入优先，否则本地 new）。
+var character_equip: RefCounted = null
 
 var _tab_button: Button = null
 var _tab_index: int = 0
@@ -217,9 +221,10 @@ func _build() -> void:
 
 
 ## 挂一页并接上它的「返回」出口（返回 = 关闭整个界面，两页同一语义）。[br]
-## [br][b]背包页另外接上「使用条目」出口[/b]（见类文档「为什么结算在这里」）：
-## 角色状态页没有这个信号，故用 [method Node.has_signal] 判一下再连——宿主不该
-## 假设每一页都有同一套信号。
+## [br][b]各页用自己的意图信号[/b]（见类文档「为什么结算在这里」）：背包页发
+## [code]item_use_requested[/code]，角色状态页发 [code]equip_requested[/code] /
+## [code]unequip_requested[/code]——用 [method Node.has_signal] 逐个判一下再连，
+## 宿主不该假设每一页都有同一套信号。
 func _add_page(p_page: Control, p_model: RefCounted, p_name: String) -> void:
 	p_page.name = p_name
 	if p_model != null and p_page.has_method(&"set_model"):
@@ -228,6 +233,10 @@ func _add_page(p_page: Control, p_model: RefCounted, p_name: String) -> void:
 	p_page.connect(&"back_requested", close)
 	if p_page.has_signal(&"item_use_requested"):
 		p_page.connect(&"item_use_requested", _on_item_use_requested)
+	if p_page.has_signal(&"equip_requested"):
+		p_page.connect(&"equip_requested", _on_equip_requested)
+	if p_page.has_signal(&"unequip_requested"):
+		p_page.connect(&"unequip_requested", _on_unequip_requested)
 	add_child(p_page)
 	_pages.append(p_page)
 
@@ -252,6 +261,39 @@ func _resolve_pill_use() -> RefCounted:
 	if pill_use != null:
 		return pill_use
 	return PillUseScript.new()
+
+
+## 角色状态页请求把某条装给某位道友——交给结算层，再把结果文案回填给面板。[br]
+## [br][b]与丹药同一条链路[/b]（见类文档「为什么结算在这里」）：面板不参与判断，
+## 用得成用不成、为什么用不成全是结算层给的 [code]message[/code]；[code]changed[/code]
+## 为真才刷新（无谓的刷新会把玩家的游标弹回首行）。[br]
+## [br][b]先取文案再刷新[/b]：刷新会重置提示文案（模型缺失/空态都会改写它），
+## 顺序反了玩家就看不到系统给的那句话。
+func _on_equip_requested(p_payload: Dictionary, p_target_character_id: int) -> void:
+	_settle_equip(_resolve_equip().call(&"equip", p_payload, p_target_character_id))
+
+
+## 角色状态页请求卸下某个绑定——同一条链路。
+func _on_unequip_requested(p_binding_id: int) -> void:
+	_settle_equip(_resolve_equip().call(&"unequip", p_binding_id))
+
+
+## 回填结算结果（装 / 卸共用——两者的返回形状一致）。
+func _settle_equip(p_result: Dictionary) -> void:
+	var page: Control = page(1)
+	if page == null:
+		return
+	var message: String = str(p_result.get("message", ""))
+	if bool(p_result.get("changed", false)):
+		page.call(&"refresh")
+	page.call(&"show_message", message)
+
+
+## 装佩结算层——注入优先，否则本地 new（它自己去找 Autoload）。
+func _resolve_equip() -> RefCounted:
+	if character_equip != null:
+		return character_equip
+	return EquipScript.new()
 
 
 ## 把宿主当前持有的模型交给某一页。[br]

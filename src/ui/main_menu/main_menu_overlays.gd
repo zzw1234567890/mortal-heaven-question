@@ -36,6 +36,8 @@ const InventoryModelScript := preload("res://src/feature/inventory/inventory_mod
 const StatusModelScript := preload("res://src/feature/inventory/character_status_model.gd")
 ## 背包内「使用丹药」的结算层——背包页只发意图，由宿主持有它去结算。
 const PillUseScript := preload("res://src/feature/inventory/inventory_pill_use.gd")
+## 角色装佩 / 卸下的结算层——角色状态页同样只发意图（本轮新增）。
+const EquipUseScript := preload("res://src/feature/inventory/character_equip.gd")
 ## 读档槽位选择面板（纯代码构建，与设置面板同形态）。
 const LoadSlotPanelScript := preload("res://src/ui/main_menu/load_slot_panel.gd")
 ## 读档列表组装内核（与本面板的槽位文案口径同源）。
@@ -87,6 +89,12 @@ static func open_inventory(p_host: Control) -> void:
 		screens.pill_use = PillUseScript.new(
 				p_host.get_node_or_null(NodePath("/root/GameStateManager")),
 				p_host.get_node_or_null(NodePath("/root/CardSystem")))
+		# 装佩 / 卸下结算层同理（角色状态页的确认 → 装给谁 / 卸下哪条走它）。
+		# 这一条尤其不能漏：漏了之后「装上去没反应」在界面上没有任何线索。
+		screens.character_equip = EquipUseScript.new(
+				p_host.get_node_or_null(NodePath("/root/GameStateManager")),
+				p_host.get_node_or_null(NodePath("/root/CardSystem")),
+				p_host.get_node_or_null(NodePath("/root/BindingManager")))
 		p_host.add_child(screens)
 		p_host.set(&"_inventory_screens", screens)
 	screens.open()

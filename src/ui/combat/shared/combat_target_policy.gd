@@ -39,6 +39,9 @@ const TYPE_ALL_ALLY: StringName = &"all_ally"
 const TYPE_MULTI_ENEMY: StringName = &"multi_enemy"
 const TYPE_MULTI_ALLY: StringName = &"multi_ally"
 
+## 指向友方的标准词（[method targets_ally] 的判据表——同义词已在收敛表里折平）。
+const _ALLY_WORDS: Array = [TYPE_SINGLE_ALLY, TYPE_ALL_ALLY, TYPE_MULTI_ALLY]
+
 ## 词表映射——同义词收敛到标准词（资产里历史写法不统一，收敛只在本处做一次）。
 const _ALIASES: Dictionary = {
 	&"enemy": TYPE_SINGLE_ENEMY,
@@ -95,6 +98,19 @@ static func allows_multiple(p_target_type: Variant) -> bool:
 ## 未指定目标时是否由系统填满（全体敌方 / 全体己方）。
 static func fills_all(p_target_type: Variant) -> bool:
 	return mode_of(p_target_type) == MODE_AUTO_ALL
+
+
+## 该目标词是否[b]指向友方[/b]（[code]single_ally[/code] / [code]all_ally[/code] /
+## [code]multi_ally[/code]）。[br]
+## [br][b]为什么单独一个判据[/b]：模式只有「单体 / 全体 / 多选」，丢了「打谁」这一维
+## ——而拖拽落点必须知道它：拖到我方角色身上时，只有冲着友方去的卡才是「选目标」，
+## 其余的卡拖到友方身上是「切换施法者」（见 [code]CombatPlayFlow.drop[/code]）。
+## [br][b]同义词先收敛[/b]（[method normalize]）：资产里的 [code]all_allies[/code] 与
+## [code]aoe_ally[/code] 都落到 [constant TYPE_ALL_ALLY]，本判据不必再列一遍别名。[br]
+## [br][b]未知词返回 false[/b]：空串 / 未收录词维持旧行为（拖到友方 = 切施法者），
+## 不因为词表没收录就把一次手滑解释成「给队友加血」。
+static func targets_ally(p_target_type: Variant) -> bool:
+	return _ALLY_WORDS.has(normalize(p_target_type))
 
 
 ## 面向玩家的策略提示（空串 = 无提示——避免无意义文案）。

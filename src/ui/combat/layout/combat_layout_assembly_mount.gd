@@ -149,6 +149,13 @@ func ally_at(p_global_pos: Vector2) -> int:
 	return int(stage.call(&"ally_at", p_global_pos))
 
 
+## 某角色卡的全局矩形（拖拽落点高亮用；无卡返回空矩形）。
+func target_rect(p_character_id: int) -> Rect2:
+	if stage == null:
+		return Rect2()
+	return stage.call(&"target_rect", p_character_id)
+
+
 ## 解析目标列表（不出牌）——UI 高亮 / 选中态合法性查询用。
 func resolve_targets(p_explicit: Array) -> Dictionary:
 	if stage == null:

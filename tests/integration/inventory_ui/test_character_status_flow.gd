@@ -76,17 +76,22 @@ func test_status_page_attributes_follow_realm_change() -> void:
 
 
 func test_status_page_section_switch_by_arrow_keys() -> void:
-	## 方向键左右切换小节（境界 → 属性 → 角色 → 回到境界）。
+	## 方向键左右切换小节（境界 → 属性 → 角色 → 功法 → 法宝 → 回到境界）。[br]
+	## [br][b]本节数已从三节涨到五节[/b]（本轮新增装佩两节）：绕回点因此往后挪了
+	## 两下——断言按 [code]SECTIONS[/code] 的实际节数走，不写死「第三下绕回」，
+	## 下次再加节只需改节定义而不用回来改用例。
 	# Act
 	open_page(1)
 	assert_eq(int(status_page().call(&"section_index")), 0, "前置：应从境界小节开始")
-	status_page().call(&"_input", key_event(KEY_RIGHT))
-	# Assert
-	assert_eq(str(status_page().call(&"section_name")), "属性", "→ 应切到属性小节")
-	status_page().call(&"_input", key_event(KEY_RIGHT))
-	assert_eq(str(status_page().call(&"section_name")), "角色", "再 → 应切到角色小节")
-	status_page().call(&"_input", key_event(KEY_RIGHT))
-	assert_eq(str(status_page().call(&"section_name")), "境界", "继续 → 应绕回境界")
+	var seen: Array = [str(status_page().call(&"section_name"))]
+	var total: int = int(status_page().call(&"section_count"))
+	for _i: int in range(total):
+		status_page().call(&"_input", key_event(KEY_RIGHT))
+		seen.append(str(status_page().call(&"section_name")))
+	# Assert——按了「节数」次之后回到起点，且中途每节的名称与声明顺序一致。
+	assert_eq(total, 5, "前置：本轮小节数应为 5（境界/属性/角色/功法/法宝）")
+	assert_eq(seen, ["境界", "属性", "角色", "功法", "法宝", "境界"],
+			"→ 逐节前进，末节之后再 → 应绕回境界")
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

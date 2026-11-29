@@ -23,6 +23,8 @@ const StatusModelScript := preload("res://src/feature/inventory/character_status
 const Catalog := preload("res://src/feature/inventory/inventory_catalog.gd")
 const ItemsScript := preload("res://src/feature/exploration/exploration_shop_inventory.gd")
 const PrimerScript := preload("res://tests/integration/exploration_ui/card_template_primer.gd")
+## 装佩 / 卸下的结算层（角色状态页的确认 → 走它——见类文档「结算为什么在宿主」）。
+const EquipScript := preload("res://src/feature/inventory/character_equip.gd")
 
 ## 具名丹药 / 法宝模板（[code]assets/cards/templates/[/code] 里已落盘的八个之二）——
 ## 用真实模板而非临时造资源：界面读的正是真实注册表。
@@ -31,6 +33,8 @@ const PILL_ID_2: StringName = &"pill_jiu_zhuan_jin_dan" # 九转金丹 · PILL �
 const ARTIFACT_ID: StringName = &"artifact_zhong_pin_fa_qi"  # 中品法器 · ARTIFACT · 紫
 const ARTIFACT_ID_2: StringName = &"artifact_shang_pin_fa_qi"  # 上品法器 · ARTIFACT · 金
 const CHARACTER_ID: StringName = &"lin_yuan"           # 林渊 · CHARACTER · 生命 10
+## 具名功法模板（装佩节要用真模板——[code]type = 1[/code] 才进功法位）。
+const TECHNIQUE_ID: StringName = &"ku_mu_feng_chun_jue"  # 枯木逢春诀 · TECHNIQUE · 蓝
 
 ## 角色实例 ID（[code]GSM.allocate_card_id[/code] 从 1 起发号——用例自持高位号段，
 ## 与真实分配互不打架）。
@@ -45,6 +49,9 @@ var _deck_before: Dictionary = {}
 ## 不还原会把「校验开启」泄漏给后续用例）。
 var _db_before: Dictionary = {}
 var _validation_before: bool = false
+## 用例开始前已存在的绑定 ID（[method after_each] 据此只清本用例新建的那些——
+## 别的测试文件留下的绑定不该被这个装置动）。
+var _binding_ids_before: Array = []
 
 
 func before_each() -> void:
@@ -53,6 +60,7 @@ func before_each() -> void:
 	_deck_before = (GameStateManager.deck as Dictionary).duplicate(true)
 	_db_before = (GameStateManager.get("_card_template_database") as Dictionary).duplicate(true)
 	_validation_before = bool(GameStateManager.validation_enabled)
+	_binding_ids_before = _all_binding_ids()
 	_reset_player_domains()
 	# 卡牌模板与校验必须先就位：界面读的「丹药/法宝/角色」全部要经过
 	# CardSystem 的模板注册表（未就位时界面会静默少显示几行，断言随之失真）。
@@ -63,6 +71,11 @@ func before_each() -> void:
 	host.status_model = StatusModelScript.new(GameStateManager, RealmSystem)
 	# 角色状态模型的名册/HP 依赖也要接上真实系统（生产由主菜单装配，这里等价接线）
 	host.status_model.deployment_system = DeploymentSystem
+	# 绑定表也要接上：装佩节读「已装备」那一段走它（漏接时那一节只会显示行囊侧，
+	# 装上去的东西在界面上消失——静默失效的那一类）。
+	host.status_model.binding_manager = BindingManager
+	# 装佩结算层同理（生产由主菜单装配；这里等价接线，且结算全程真跑）。
+	host.character_equip = EquipScript.new(GameStateManager, CardSystem, BindingManager)
 	add_child_autofree(host)
 
 
@@ -71,6 +84,10 @@ func after_each() -> void:
 		host.close()
 	if host != null and is_instance_valid(host):
 		(host.status_model as RefCounted).deployment_system = null
+	# 本文件夹具自己建的绑定要收干净：BindingManager 是 Autoload，三索引随进程存活，
+	# 漏收会让下一个用例看到上一个用例装上去的功法（「装佩节只剩可装备段」这类断言
+	# 会因此看到多余行）。
+	_drop_created_bindings()
 	_restore(GameStateManager, "player", _player_before)
 	_restore(GameStateManager, "collection", _collection_before)
 	_restore(GameStateManager, "deck", _deck_before)
@@ -156,10 +173,46 @@ func prepare_card_validation() -> void:
 	PrimerScript.prime(CardSystem, PILL_ID)
 	PrimerScript.prime(CardSystem, CHARACTER_ID)
 	var database: Dictionary = GameStateManager.get("_card_template_database")
-	for id: StringName in [PILL_ID, PILL_ID_2, ARTIFACT_ID, ARTIFACT_ID_2, CHARACTER_ID]:
+	for id: StringName in [PILL_ID, PILL_ID_2, ARTIFACT_ID, ARTIFACT_ID_2, CHARACTER_ID,
+			TECHNIQUE_ID]:
 		database[str(id)] = database.get(str(id), {})
 	GameStateManager.set("_card_template_database", database)
 	GameStateManager.validation_enabled = true
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 绑定表（装佩节的取数与清理）
+# ═══════════════════════════════════════════════════════════════════════════════
+
+## 当前绑定表里的全部绑定 ID。[br]
+## [br][b]为什么要遍历角色而不是直接读 [code]_bindings[/code][/b]：那份表是私有实现，
+## 本装置只走公开面（[code]get_binding_ids_by_character[/code]）。
+## 已知角色 ID 从名册与用具名 ID 两路取——名册里没有的（别的测试文件留下的绑定）
+## 不归本装置管，也就不会被误清。
+func _all_binding_ids() -> Array:
+	var ids: Array = []
+	for character_id: int in _known_character_ids():
+		for raw: Variant in BindingManager.get_binding_ids_by_character(character_id):
+			var binding_id: int = int(raw)
+			if not ids.has(binding_id):
+				ids.append(binding_id)
+	return ids
+
+
+## 本装置可能涉及的角色 ID：名册里的 + 用例自持的号段。
+func _known_character_ids() -> Array:
+	var ids: Array = [CHAR_INSTANCE_A, CHAR_INSTANCE_B]
+	for raw: Variant in GameStateManager.deck.get("slots", []):
+		if raw != null:
+			ids.append(int(raw))
+	return ids
+
+
+## 清掉本用例新建的绑定（[method before_each] 记的基线之外的那些）。
+func _drop_created_bindings() -> void:
+	for binding_id: int in _all_binding_ids():
+		if not _binding_ids_before.has(binding_id):
+			BindingManager.remove_binding(binding_id)
 
 
 ## 摆放一名角色到角色位并写好它的 HP 账本（走真实
@@ -189,6 +242,22 @@ func give_character(p_slot: int, p_instance_id: int, p_current_hp: int,
 func mark_dead(p_character_id: int) -> void:
 	DeploymentSystem.mark_unavailable(p_character_id,
 			{"death_turn": 1, "death_battle_id": "b_test"})
+
+
+## 直接把一张功法装到某位道友身上（走真实 [code]BindingManager.bind_card[/code]）。[br]
+## [br][b]为什么用真绑定系统而不是造一条假记录[/b]：装佩节读的是绑定表的三索引
+## （[code]get_binding_ids_by_character[/code] + [code]get_binding[/code]）——
+## 假记录只在某一个索引里，界面读不到（或读到一半），断言随之失真。[br]
+## [br][b]返回[/b]：绑定 ID（失败 -1）。
+func bind_technique(p_character_id: int, p_instance_id: int) -> int:
+	if not prime_templates([TECHNIQUE_ID]):
+		return -1
+	BindingManager.cache_slot_limits(int(GameStateManager.player.get("realm", 1)))
+	var result: Dictionary = BindingManager.bind_card(p_instance_id, TECHNIQUE_ID,
+			p_character_id, 0)
+	if not bool(result.get("success", false)):
+		return -1
+	return int(result.get("binding_id", -1))
 
 
 ## 打开界面并停在某页（[code]0[/code] 背包 / [code]1[/code] 角色状态）。

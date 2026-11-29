@@ -30,6 +30,8 @@ extends RefCounted
 const CatalogScript := preload("res://src/feature/inventory/inventory_catalog.gd")
 ## 角色名册的读取与详情投影（角色那一整块，见该文件类文档）。
 const RosterScript := preload("res://src/feature/inventory/character_roster.gd")
+## 功法 / 法宝条目的读取投影（装佩面板的取数口——读法跨三个域，见该类文档）。
+const EquipEntriesScript := preload("res://src/feature/inventory/character_equip_entries.gd")
 ## HP 持久化的唯一读侧。
 const HpScript := preload("res://src/feature/combat/combat_hp_carryover.gd")
 
@@ -175,6 +177,16 @@ func character_detail(p_character_id: int) -> Dictionary:
 	if base.is_empty():
 		return {}
 	return RosterScript.detail(base, _template_by_instance(p_character_id))
+
+
+## 某角色某槽类的装佩条目（已装备在前、可装备在后）。[br]
+## [br][param p_slot_type] [code]BindingRecord.BindingSlot[/code]：0 功法 / 1 法宝。[br]
+## [br][b]零缓存现读[/b]：每次调用都重读绑定表与收藏池——刚装完一件再看就得是新值。[br]
+## [br]读法与投影在 [code]CharacterEquipEntries[/code]（本模块只负责解析依赖与降级，
+## 同 [method characters] 与 [code]CharacterRoster[/code] 的分工）。
+func equip_entries(p_character_id: int, p_slot_type: int) -> Array:
+	return EquipEntriesScript.entries(_resolve_gsm(), _resolve_card_system(),
+			_resolve_binding_manager(), p_character_id, p_slot_type)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

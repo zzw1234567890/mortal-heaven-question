@@ -24,20 +24,36 @@ extends Control
 ## 玩家点了「返回」或按了取消键。
 signal back_requested
 
+## 玩家要求把某条装佩条目装给某位道友（[b]意图[/b]——结算归宿主，见类文档「结算不在
+## 面板」）。[br]
+## [br][param p_payload] 条目载荷（[code]CharacterEquipRows[/code] 的产出）。[br]
+## [param p_target_character_id] 目标角色的卡牌实例 ID。
+signal equip_requested(p_payload: Dictionary, p_target_character_id: int)
+
+## 玩家要求卸下某个绑定（同上——面板不调绑定系统）。
+signal unequip_requested(p_binding_id: int)
+
 ## 控件树构建（含分类栏 + 详情区——见该文件类文档）。
 const LayoutScript := preload("res://src/ui/inventory/inventory_panel_layout.gd")
 const ModelScript := preload("res://src/feature/inventory/character_status_model.gd")
 ## 各小节的行文案组装（本面板不含任何数值口径——见该文件类文档）。
 const RowsScript := preload("res://src/ui/inventory/character_status_rows.gd")
+## 「功法 / 法宝」两节的行文案与拖拽交互（第三、四块——见该类文档）。
+const EquipRowsScript := preload("res://src/ui/inventory/character_equip_rows.gd")
+const EquipSectionsScript := preload("res://src/ui/inventory/character_equip_sections.gd")
 ## 键盘/手柄输入翻译（左右切小节 + 上下选行 + 确认 + 取消）。
 const NavigatorScript := preload("res://src/ui/inventory/paged_panel_navigator.gd")
 
 const TEXT_TITLE: String = "🧑 角色状态"
-## 提示文案两版：另两节没有可选行，写着「回车看详情」会承诺一个不存在的操作。
+## 提示文案三版：另两节没有可选行，写着「回车看详情」会承诺一个不存在的操作；
+## 装佩两节的可选行是「装给谁」而不是「看详情」，第三句说的正是那件事。
 const TEXT_HINT: String = "← → 切换小节，Esc 返回。"
 const TEXT_HINT_SELECTABLE: String = "← → 切换小节，↑ ↓ 选行，回车看详情，Esc 返回。"
+const TEXT_HINT_EQUIP: String = "← → 切换小节，↑ ↓ 选行，回车装入道友，可拖动卸下，Esc 返回。"
 ## 模型缺失时的文案（与「这一节是空的」分开，见 InventoryScreen 同源注记）。
 const TEXT_UNAVAILABLE: String = "道友信息暂不可查——读取链路未就绪。"
+## 装佩两节的空态文案（该角色身上没有、行囊里也没有可装的）。
+const TEXT_EQUIP_EMPTY: String = "行囊里没有可装的%s——功法与法宝都还空着。"
 ## 角色行的条目载荷键（与 [code]CharacterStatusRows.character_rows[/code] 的产出对应）。
 const KEY_CHARACTER_ID: String = "character_id"
 
@@ -50,6 +66,10 @@ const SECTIONS: Array = [
 		"empty_text": "当前境界没有可展示的属性——境界配置表未给出条目。"},
 	{"id": &"characters", "name": "角色",
 		"empty_text": "角色位上还没有人——先去身份选择安置道友。"},
+	{"id": &"technique", "name": "功法",
+		"empty_text": "行囊里没有可装的功法——功法与法宝都还空着。"},
+	{"id": &"artifact", "name": "法宝",
+		"empty_text": "行囊里没有可装的法宝——功法与法宝都还空着。"},
 ]
 
 var _section_button: Button = null
@@ -61,6 +81,8 @@ var _section_index: int = 0
 var _row_count: int = 0
 var _navigator: RefCounted = null
 var _model: RefCounted = null
+## 装佩两节的交互接线（拖拽 + 跨区块列表——见 [CharacterEquipSections]）。
+var _equip: RefCounted = null
 
 
 func _init() -> void:
@@ -71,6 +93,11 @@ func _init() -> void:
 	_navigator = NavigatorScript.new()
 	_navigator.call(&"bind", _rows, _activate_row, _request_back, _move_section)
 	_navigator.connect(&"focus_changed", _on_focus_changed)
+	# 装佩两节的交互（拖拽 + 跨区块列表）在控件树就绪后接线一次——它自己 new
+	# 幽灵与列表两个子控件，故必须在 [method _build_layout] 之后。
+	_equip = EquipSectionsScript.new()
+	_equip.call(&"attach", self, _item_box, _on_equip_requested,
+			_on_unequip_requested, _show_message)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -82,16 +109,26 @@ func set_model(p_model: RefCounted) -> void:
 	_model = p_model
 
 
+## 显示一条结果文案（宿主把结算层给的句子回填到这里——面板不改写它）。[br]
+## [br][b]与 [method refresh] 的顺序[/b]：宿主先取文案、再刷新、最后回填——
+## 刷新会重置提示（空态/未就绪都会改写它），顺序反了玩家看不到系统那句话。
+func show_message(p_message: String) -> void:
+	_show_message(p_message)
+
+
 ## 刷新显示——每次都向模型现读（零缓存：刚打完一场的残血不该迟到一帧）。[br]
 ## [br][b]空态按小节各一条[/b]（见 [constant SECTIONS] 注记）；[b]模型缺失[/b]时
 ## 显示 [constant TEXT_UNAVAILABLE]。[br]
 ## [br][b]游标复位 + 收起详情[/b]：切小节或换了一批控件之后，旧的游标下标与旧的详情
-## 文本都会指着一个已经不是那个角色的东西——两者一起清掉（与背包面板同口径）。
+## 文本都会指着一个已经不是那个角色的东西——两者一起清掉（与背包面板同口径）。[br]
+## [br][b]刷新前先收手势[/b]：行即将被换掉，拖拽状态里存的载荷会指向已释放的节点。
 func refresh() -> void:
 	var model: RefCounted = _resolve_model()
+	_equip.call(&"set_section", str(_section().get("id", "")))
 	LayoutScript.clear_box(_item_box)
 	LayoutScript.clear_box(_detail_box)
 	_row_count = 0
+	_equip_target_sync()
 	if model == null:
 		_section_button.text = LayoutScript.TEXT_CATEGORY_PREFIX + TEXT_UNAVAILABLE
 		_show_message(TEXT_UNAVAILABLE)
@@ -103,8 +140,9 @@ func refresh() -> void:
 		_show_message(str(_section().get("empty_text", "")))
 		_navigator.call(&"reset")
 		return
-	_show_message(TEXT_HINT_SELECTABLE if _has_selectable(rows) else TEXT_HINT)
+	_show_message(_hint_text(rows))
 	_row_count = LayoutScript.add_rows(_item_box, rows, "Row", _on_row_pressed)
+	_equip.call(&"bind_rows", _rows())
 	_navigator.call(&"reset")
 
 
@@ -113,6 +151,12 @@ func refresh() -> void:
 ## 当前小节下标。
 func section_index() -> int:
 	return _section_index
+
+
+## 小节总数（测试与提示语按它走——节定义是本文件的 [constant SECTIONS]，
+## 调用方不该把「现在有几节」抄进自己的断言里）。
+func section_count() -> int:
+	return SECTIONS.size()
 
 
 ## 当前小节中文名。
@@ -156,6 +200,18 @@ func focused_index() -> int:
 	return int(_navigator.call(&"focus_index"))
 
 
+## 装佩两节的交互接线（测试与截图取证读它的探针：幽灵 / 列表 / 落点）。[br]
+## [br][b]为什么开探针而不是让调用方摸字段[/b]：字段名属于实现细节，直接
+## [code]get("_equip")[/code] 会把「字段改名」变成一串测试红——而那本身不是缺陷。
+func equip_sections() -> RefCounted:
+	return _equip
+
+
+## 行容器（测试据此拿第 N 行的控件——行的下标与游标同一口径）。
+func item_box() -> VBoxContainer:
+	return _item_box
+
+
 ## 某行当前是否持有键盘焦点（焦点可见的实证）。
 func is_row_focused(p_index: int) -> bool:
 	var row: Node = _row_at(p_index)
@@ -185,8 +241,13 @@ func press_row(p_index: int) -> void:
 # 键盘导航（见类文档「事件层级 = _input」）
 # ═══════════════════════════════════════════════════════════════════════════════
 
-## 输入事件——左右切小节 / 上下选行 / 回车确认 / 取消返回，其余原样放行。
+## 输入事件——左右切小节 / 上下选行 / 回车确认 / 取消返回，其余原样放行。[br]
+## [br][b]装佩两节优先[/b]：列表打开时它先吃（↑↓/回车/Esc 都是列表的）；拖拽中它
+## 吃 Esc（唯一的中断手段）。其余情况事件原样落到本面板的游标——两层的语义不重叠。
 func _input(p_event: InputEvent) -> void:
+	if _equip != null and bool(_equip.call(&"handle_event", p_event)):
+		get_viewport().set_input_as_handled()
+		return
 	if not bool(_navigator.call(&"handle_event", p_event, _section_has_focus())):
 		return
 	get_viewport().set_input_as_handled()
@@ -215,16 +276,43 @@ func _on_focus_changed(p_index: int) -> void:
 		(row as Button).grab_focus()
 
 
-## 游标确认——角色行据此展开详情；只读行（无载荷）什么也不做。[br]
+## 游标确认——角色行据此展开详情；装佩条目行据此打开「装入哪位道友」；只读行什么也不做。[br]
 ## [br][b]空列表时不会被调到[/b]：游标在无行时恒为 -1，
 ## [code]ShopPanelNavigator.activate[/code] 已保证这一点；这里再判一次是防御式的。
 func _activate_row(p_index: int) -> void:
-	_show_detail(LayoutScript.row_payload(_row_at(p_index)))
+	var payload: Dictionary = LayoutScript.row_payload(_row_at(p_index))
+	if _is_equip_entry(payload):
+		_equip.call(&"open_picker", payload, _resolve_model())
+		return
+	_show_detail(payload)
 
 
-## 某一行被鼠标点击——与游标确认走同一个出口（[method _activate_row]）。
+## 某一行被鼠标点击——与游标确认走同一个出口（[method _activate_row]）。[br]
+## [br][b]刚拖完那一下不算点击[/b]：条目行是 [Button]，拖拽经过它时光标可能仍在行内，
+## 松手会照常触发 [signal BaseButton.pressed]——不抑制就会「拖完又弹出列表」。
 func _on_row_pressed(p_index: int) -> void:
+	if _equip != null and bool(_equip.call(&"dragged_last")):
+		_equip.call(&"clear_dragged_flag")
+		return
 	_activate_row(p_index)
+
+
+## 这一行是不是装佩条目（判据在 [code]CharacterEquipRows.KEY_KIND]——面板不重判）。[br]
+## [br][b]为什么按种类标记判而不是按小节[/b]：角色行的载荷里也有 [code]character_id]，
+## 用字段存在性判类型迟早会把两种行搞混。
+func _is_equip_entry(p_payload: Dictionary) -> bool:
+	return str(p_payload.get(EquipRowsScript.KEY_KIND, "")) \
+			== EquipRowsScript.KIND_EQUIP_ENTRY
+
+
+## 装佩意图 → 面板信号（面板不调绑定系统——见类文档）。
+func _on_equip_requested(p_payload: Dictionary, p_target_character_id: int) -> void:
+	equip_requested.emit(p_payload, p_target_character_id)
+
+
+## 卸下意图 → 面板信号。
+func _on_unequip_requested(p_binding_id: int) -> void:
+	unequip_requested.emit(p_binding_id)
 
 
 ## 请求返回（「返回」按钮 / Esc / 手柄取消键）。
@@ -236,9 +324,38 @@ func _request_back() -> void:
 # 行与详情（文案组装委托给 CharacterStatusRows——本面板不含任何数值口径）
 # ═══════════════════════════════════════════════════════════════════════════════
 
-## 按当前小节向模型取行（[code]Array[{text, payload}][/code]——见 RowsScript 类文档）。
+## 按当前小节向模型取行（[code]Array[{text, payload}][/code]——见 RowsScript 类文档）。[br]
+## [br]装佩两节的行在 [code]CharacterEquipRows[/code]（它的行带拖拽载荷，与前三节不同形）。
 func _rows_of(p_model: RefCounted) -> Array:
-	return RowsScript.rows_for(str(_section().get("id", "")), p_model)
+	var section_id: String = str(_section().get("id", ""))
+	if bool(_equip.call(&"is_equip_section")):
+		return EquipRowsScript.rows_for(section_id, p_model,
+				_equip.call(&"target_character_id"))
+	return RowsScript.rows_for(section_id, p_model)
+
+
+## 装佩两节指向哪位道友——[b]取名册首位[/b]（面板没有「选中角色」的全局状态，装佩节
+## 总得有个主语）。[br]
+## [br][b]为什么不是「上次点开详情的那个」[/b]：把「看过谁的详情」当成「要装给谁」，
+## 会让一次查看改变后续所有装佩的目标——两个不同的意图不该共用一个记忆。
+func _equip_target_sync() -> void:
+	if not bool(_equip.call(&"is_equip_section")):
+		return
+	var model: RefCounted = _resolve_model()
+	if model == null:
+		return
+	var entries: Array = model.call(&"characters")
+	if entries.is_empty():
+		return
+	_equip.call(&"set_target_character",
+			int((entries[0] as Dictionary).get("character_id", -1)))
+
+
+## 本节的提示文案（装佩节多一句「回车装入 / 可拖动卸下」——见三个常量）。
+func _hint_text(p_rows: Array) -> String:
+	if bool(_equip.call(&"is_equip_section")):
+		return TEXT_HINT_EQUIP
+	return TEXT_HINT_SELECTABLE if _has_selectable(p_rows) else TEXT_HINT
 
 
 ## 这串行里是否有可确认的（有载荷才算——只读行不承诺操作）。
