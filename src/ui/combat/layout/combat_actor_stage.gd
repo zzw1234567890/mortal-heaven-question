@@ -204,6 +204,12 @@ func get_card(character_id: int) -> Control:
 	return _roster.call(&"get_card", character_id) as Control
 
 
+## 重读绑定表并写回全部角色卡的功法 / 法宝计数（装佩 / 卸下之后调用）。[br]
+## [b]返回[/b]: 刷新的卡数。
+func refresh_bindings() -> int:
+	return int(_roster.call(&"refresh_bindings"))
+
+
 ## 某角色卡的全局矩形（拖拽落点高亮用；无卡返回空矩形）。
 func target_rect(character_id: int) -> Rect2:
 	return _roster.call(&"target_rect", character_id)

@@ -34,6 +34,8 @@ const CardsScript := preload("res://src/ui/combat/layout/hand_area_cards.gd")
 const KeyboardScript := preload("res://src/ui/combat/layout/hand_area_keyboard.gd")
 ## 选中态模型（只为取 [code]NO_CARD[/code] 哨兵——本区不持有模型实例）。
 const SelectionModel := preload("res://src/ui/combat/shared/hand_selection_model.gd")
+## 手牌几何纯函数（弧形排位 + 落点矩形——同一模块，落点与排位不各算一份）。
+const ArcRules := preload("res://src/ui/combat/shared/hand_arc_rules.gd")
 
 ## 满牌溢出提示淡出时长（秒——GDD 2s）。
 const OVERFLOW_HINT_FADE_SEC: float = 2.0
@@ -233,6 +235,20 @@ var card_activated: Callable = Callable():
 ## 统一接手并在这里做解析）。
 func card_instance_id_at(p_global_pos: Vector2) -> int:
 	return int(_card_nodes.call(&"card_id_at", _cards, p_global_pos))
+
+
+## 手牌[b]落点[/b]矩形（全局坐标——拖拽卸下的合法落点）。[br]
+## [br][b]为什么落点归手牌区回答[/b]：「手牌带在哪」由本区域的尺寸决定
+## （它铺满整块战场，弧形位按它算）；让交互层自己算一份必然与画面漂移。[br]
+## [br]几何公式归 [code]HandArcRules[/code]（与弧形排位同一个模块）——本方法只把
+## 自己的全局变换套上去。
+func hand_drop_rect() -> Rect2:
+	var local: Rect2 = ArcRules.hand_drop_rect(size.x, size.y)
+	if local.size.x <= 0.0 and local.size.y <= 0.0:
+		return Rect2()
+	# [code]Transform2D * Rect2[/code] 会把位置与尺寸[b]一起[/b]变换——拉伸模式下
+	# 画布有缩放，只变换位置会让矩形比实际窄一截（高亮框套不满，落点判定也跟着偏）。
+	return get_global_transform_with_canvas() * local
 
 
 ## 获取手牌卡数量（测试断言用）。

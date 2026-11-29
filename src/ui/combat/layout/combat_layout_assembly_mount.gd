@@ -114,6 +114,14 @@ func refresh_actors() -> int:
 	return int(stage.call(&"refresh_actors"))
 
 
+## 重读绑定表并写回全部角色卡的功法 / 法宝计数（装佩 / 卸下之后调用）。
+## [b]返回[/b]: 刷新的卡数（装配台缺失时为 0）。
+func refresh_bindings() -> int:
+	if stage == null:
+		return 0
+	return int(stage.call(&"refresh_bindings"))
+
+
 ## 当前操作角色 ID（交互层高亮用；无角色为 -1）。
 func current_actor_id() -> int:
 	if stage == null:

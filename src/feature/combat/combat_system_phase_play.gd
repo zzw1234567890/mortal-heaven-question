@@ -172,6 +172,17 @@ func add_card_to_discard(card_instance_id: int) -> void:
 	_get_piles().add_card_to_discard(card_instance_id)
 
 
+## 从手牌取出（[b]不进弃牌堆[/b]）——装佩用（卡进了角色身上的绑定位，不是打出）。
+## 委托子模块。（实现见 combat_card_piles.gd）
+func take_card_from_hand(card_instance_id: int) -> bool:
+	return _get_piles().take_card_from_hand(card_instance_id)
+
+
+## 把一张卡放回手牌（卸下用——原样退回）。委托子模块。（实现见 combat_card_piles.gd）
+func return_card_to_hand(card_instance_id: int) -> bool:
+	return _get_piles().return_card_to_hand(card_instance_id)
+
+
 ## 设置牌库/弃牌堆/手牌（[b]deprecated[/b]——测试注入用，生产代码使用 init_deck）。委托子模块。
 func set_deck_state(deck: Array, discard: Array, hand: Array) -> void:
 	_get_piles().set_deck_state(deck, discard, hand)

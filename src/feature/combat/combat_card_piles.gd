@@ -172,6 +172,52 @@ func add_card_to_discard(card_instance_id: int) -> void:
 	_emit_pile_counts()
 
 
+## 从手牌取出（[b]不进弃牌堆[/b]）——装佩用。[br]
+## [br][b]为什么不是 discard_card[/b]：装佩不是打出，卡只是[b]离开了手牌[/b]
+## （进了角色身上的绑定位），推进弃牌堆等于把玩家的一张牌算成本回合消耗——
+## 那一局的牌库会少一张，玩家在第 3 回合就会发现洗牌后少了一张卡。[br]
+## [br][param card_instance_id] 卡牌实例 ID。[br]
+## [b]返回[/b]: 手牌里确实有它并已取出为 true（不在手牌里返回 false，不动任何一堆）。
+func take_card_from_hand(card_instance_id: int) -> bool:
+	var hand: Array = _parent.get("_hand")
+	for i: int in range(hand.size() - 1, -1, -1):
+		if _card_id_of(hand[i]) == card_instance_id:
+			hand.remove_at(i)
+			_emit_pile_counts()
+			return true
+	return false
+
+
+## 把一张卡放回手牌（卸下用——[b]原样退回[/b]）。[br]
+## [br][b]为什么放回手牌而不是牌库 / 弃牌堆[/b]：卸下的语义是「这件东西回到你手上」；
+## 放回牌库等于把玩家的决定变成一次抽牌（这一回合还抽不到），放弃牌堆则是销毁。
+## [br][b]已在手牌里则不动[/b]（幂等——重复卸下不会复制出一张卡）。
+func return_card_to_hand(card_instance_id: int) -> bool:
+	if card_instance_id < 0:
+		return false
+	var hand: Array = _parent.get("_hand")
+	for entry: Variant in hand:
+		if _card_id_of(entry) == card_instance_id:
+			return false
+	hand.append(card_instance_id)
+	_emit_pile_counts()
+	return true
+
+
+## 手牌条目 → 卡实例 ID（int / Dictionary / 带 get 的对象三种历史形态；
+## 取不到返回 -1）。与 [method discard_card] 的匹配口径同一份。
+func _card_id_of(p_entry: Variant) -> int:
+	if p_entry is int:
+		return p_entry
+	if p_entry is Dictionary:
+		return int((p_entry as Dictionary).get("card_instance_id",
+				(p_entry as Dictionary).get("instance_id", -1)))
+	if p_entry != null and (p_entry as Object).has_method(&"get"):
+		var raw: Variant = (p_entry as Object).get("card_instance_id")
+		return int(raw) if raw != null else -1
+	return -1
+
+
 # === 整堆替换（注入与读档）======================================================
 
 ## 设置牌库 / 弃牌堆 / 手牌（[b]deprecated[/b]——测试注入用，生产代码使用 init_deck）。

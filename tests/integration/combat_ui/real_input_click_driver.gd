@@ -35,6 +35,19 @@ func control_center_in_viewport(p_control: Control) -> Vector2:
 	return p_control.get_global_transform_with_canvas() * (p_control.size * 0.5)
 
 
+## 控件内某[b]局部坐标[/b] → 视口坐标。[br]
+## [br][b]为什么不能复用 [method control_center_in_viewport][/b]：拖拽的起手点常常
+## 不是控件中心——角色卡上的槽位图标、手牌区靠下的落点都是卡/区内部的某一点，
+## 拿中心去点会落到别的元素上（例如点角色卡中心等于「点这张卡」而不是「点那一格」）。[br]
+## [br][b]与 [method rect_text] 的差别[/b]：那个给的是 [code]get_global_rect()[/code]
+## （画布坐标，诊断看尺寸用），投递要的是经
+## [code]get_global_transform_with_canvas()[/code] 换算的视口坐标。
+func point_in_viewport(p_control: Control, p_local: Vector2) -> Vector2:
+	if p_control == null:
+		return Vector2(-1.0, -1.0)
+	return p_control.get_global_transform_with_canvas() * p_local
+
+
 func end_turn_button_pos() -> Vector2:
 	var b: Button = end_turn_button()
 	return control_center_in_viewport(b) if b != null else Vector2(-1.0, -1.0)
@@ -84,6 +97,24 @@ func push_mouse(p_viewport_pos: Vector2, p_pressed: bool) -> void:
 	event.pressed = p_pressed
 	event.position = p_viewport_pos
 	event.global_position = p_viewport_pos
+	tree.root.push_input(event, true)
+
+
+## 单条鼠标[b]移动[/b]事件投递（拖拽要按下 → 移动 → 松手三段，缺一段不起拖）。[br]
+## [br][b]为什么必须带 [code]button_mask[/code] 与 [code]relative[/code][/b]：
+## 前者让引擎知道「这一下是拎着左键在动」（部分控件据此判拖拽），
+## 后者是手势层的位移来源——[code]CombatGestureModel.move[/code] 拿它比 8px 阈值，
+## 缺了它每次位移都是 0，拖拽永远不会越线（表现为「松手时判定成点击」）。[br]
+## [br][param p_last_viewport_pos] 上一帧位置（算 [code]relative[/code] 用）。
+func push_motion(p_viewport_pos: Vector2, p_last_viewport_pos: Vector2) -> void:
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	if tree == null or tree.root == null:
+		return
+	var event := InputEventMouseMotion.new()
+	event.position = p_viewport_pos
+	event.global_position = p_viewport_pos
+	event.relative = p_viewport_pos - p_last_viewport_pos
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT
 	tree.root.push_input(event, true)
 
 

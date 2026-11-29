@@ -90,6 +90,21 @@ func hand_area() -> Variant:
 	return _layout.get(&"hand_area")
 
 
+## 角色卡节点（交互层的槽位命中测试要问它「这个点在不在某一格上」；无卡返回 null）。
+func actor_card(p_character_id: int) -> Variant:
+	var stage: Variant = _assembly.call(&"get_stage")
+	if stage == null:
+		return null
+	return stage.call(&"get_card", p_character_id)
+
+
+## 注入装佩结算适配层（[code]CombatEquipBridge[/code] 或同形状桩）。[br]
+## [br]由场景接线在开战前接上——它要战斗系统 + 卡牌系统 + 绑定系统三件依赖。
+func set_equip_source(p_equip: Object) -> void:
+	if input_layer != null and (input_layer as Object).has_method(&"set_equip_source"):
+		(input_layer as Object).call(&"set_equip_source", p_equip)
+
+
 ## 全局坐标 → 敌方角色 ID（无命中 -1）。
 func enemy_at(p_global_pos: Vector2) -> int:
 	return int(_assembly.call(&"enemy_at", p_global_pos))

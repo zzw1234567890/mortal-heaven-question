@@ -53,6 +53,30 @@ const OVERLAP_MIN_RATIO: float = 0.4
 ## 手牌上限（张——GDD 公式 1 变量范围 [0, 10]）。
 const HAND_MAX_CARDS: int = 10
 
+## 手牌[b]落点[/b]上沿（屏高比例）——我方区下沿。[br]
+## [br][b]为什么是这个值[/b]：屏幕中段从上往下依次是顶栏 / 敌方区 / 中线 / 我方区 /
+## 手牌带 / 底栏。手牌带就是「我方区下沿 → 底栏顶」这一条，与
+## [code]CombatLayoutZones.ZONE_SPECS[/code] 的区域规格同源（(60+280+290)/1080）。
+## 拖一件已装备的东西往下松，「手牌区」指的就是这一条带——不是某张卡的位置
+## （卡会因张数重排，落点不该跟着卡跑）。
+const HAND_DROP_TOP_RATIO: float = 630.0 / 1080.0
+
+
+## 手牌落点矩形（含边距——[b]拖拽卸下[/b]的合法落点）。[br]
+## [br][b]从头顶到底栏[/b]：上沿取我方区下沿，下沿取 [method bottom_limit_y]
+## （底栏顶再往上让 8px），左右满宽。拖拽期间玩家往屏幕下方一丢就算数，
+## 不必精确对上某张卡。
+## [br][param p_viewport_w]: 视口宽（px）。[param p_viewport_h]: 视口高（px）。[br]
+## [b]返回[/b]: [code]Rect2[/code]（视口坐标；尺寸不可用时为空矩形）。
+static func hand_drop_rect(p_viewport_w: float, p_viewport_h: float) -> Rect2:
+	if p_viewport_w <= 0.0 or p_viewport_h <= 0.0:
+		return Rect2()
+	var top: float = p_viewport_h * HAND_DROP_TOP_RATIO
+	var bottom: float = bottom_limit_y(p_viewport_h)
+	if bottom <= top:
+		return Rect2()
+	return Rect2(0.0, top, p_viewport_w, bottom - top)
+
 
 ## 手牌弧形排位——单张卡牌位置与旋转（GDD §1 公式）。[br]
 ## [br][b]守卫[/b]：[br]

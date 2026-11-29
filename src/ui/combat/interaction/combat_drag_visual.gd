@@ -72,6 +72,39 @@ func end() -> void:
 		_ghost.call(&"end_drag")
 
 
+## 起拖一个[b]非手牌[/b]来源（角色身上的绑定位图标），幽灵写调用方给的文本。[br]
+## [br][b]为什么单开一口[/b]：手牌那条路的文本来自卡面快照（[method _card_label]），
+## 槽位这条路的文本来自绑定记录——两条取数链路不同，但幽灵控件只有一个。
+func begin_named(p_text: String, p_global_pos: Vector2) -> void:
+	if _ghost == null or not is_instance_valid(_ghost):
+		return
+	_ghost.call(&"begin_drag", p_text, p_global_pos)
+
+
+## 拖拽中（槽位来源）——幽灵跟手 + 手牌区落点高亮。[br]
+## [br][b]落点判据与释放同源[/b]：这里问 [method hand_drop_rect]，释放时
+## [code]CombatInputLayer._drop_slot[/code] 也问同一个矩形——高亮了却不生效
+## （或反之）是把玩家当试错机器。
+func follow_slot(p_global_pos: Vector2) -> void:
+	if _ghost == null or not is_instance_valid(_ghost):
+		return
+	_ghost.call(&"move_ghost", p_global_pos)
+	var rect: Rect2 = hand_drop_rect()
+	_ghost.call(&"set_drop_rect", rect if rect.has_point(p_global_pos)
+			else GhostScript.NO_RECT)
+
+
+## 手牌区落点矩形（全局坐标；拿不到为空矩形 = 不高亮）。
+func hand_drop_rect() -> Rect2:
+	if _facade == null or not (_facade as Object).has_method(&"hand_area"):
+		return GhostScript.NO_RECT
+	var hand: Variant = (_facade as Object).call(&"hand_area")
+	if hand == null or not (hand as Object).has_method(&"hand_drop_rect"):
+		return GhostScript.NO_RECT
+	var rect: Variant = (hand as Object).call(&"hand_drop_rect")
+	return rect if rect is Rect2 else GhostScript.NO_RECT
+
+
 # === 探针（测试与截图取证用——不触及内部控件路径）=============================
 
 ## 当前是否有幽灵在显示。

@@ -11,6 +11,9 @@ extends Control
 ##      切换施法者；释放到空白 = 取消）；[br]
 ##   4. 点我方角色卡 = 切换当前操作角色（施法者）；[br]
 ##   5. 被拒 → 调 [code]hint_printer[/code] 显示提示（费用不足等）。[br]
+## [br][b]装佩 / 卸下那条路不在这里[/b]：拖一张功法 / 法宝松在道友身上、拖一格已装备
+## 松在手牌区，都归 [code]CombatEquipGesture[/code]（本层只把命中的槽位与落点交给它）。
+## 分开的理由是依赖面不同——绑定那一路要卡牌 / 绑定 / 结算三个系统，出牌这一路不要。[br]
 ## [br][b]为什么单独成节点[/b]：手势语义归 [code]CombatPlayFlow[/code]（纯类），
 ## 事件归一与命中测试归这里；[code]CombatLayout[/code] 只负责把它挂上。
 ## 这样「真实对局里有 InputEvent 驱动出牌」这条边界由本节点单一收口。[br]
@@ -31,6 +34,9 @@ const GestureScript := preload("res://src/ui/combat/interaction/combat_gesture_m
 const ProviderScript := preload("res://src/ui/combat/interaction/combat_play_provider.gd")
 ## 拖拽视觉（幽灵跟手 + 落点高亮——需求 4）。
 const DragVisualScript := preload("res://src/ui/combat/interaction/combat_drag_visual.gd")
+## 装佩 / 卸下的手势与结算转发（角色槽位 ↔ 手牌区）。
+const EquipGestureScript := preload(
+		"res://src/ui/combat/interaction/combat_equip_gesture.gd")
 ## 结果字典工具（判成功 / 取提示文本）。
 const PlayResultScript := preload("res://src/feature/combat/combat_play_result.gd")
 ## 手牌弧形规则（借它算「可用底边」＝底栏上沿，用于底栏避让）。
@@ -50,6 +56,15 @@ const NOT_PLAY_PHASE_HINT: String = "当前阶段不能出牌，请等待你的�
 ## 刷新由场景接线负责（输入层不持有手牌区）。
 signal play_committed
 
+## 手牌 / 角色身上的绑定[b]变了[/b]——手牌区与角色卡都要重画。[br]
+## [br][b]为什么与 [signal play_committed] 分开[/b]：装佩与卸下都不出牌，
+## 但手牌少一张 / 多一张、卡面多一格 / 少一格，两处画面都得跟上；
+## 混用一条信号会让「出牌成功」的提示被装佩路径误发。[br]
+## [br][b]为什么[b]没有[/b]「被拒」对应的信号[/b]：被拒时绑定与手牌一字未动，
+## 界面上没有任何要刷新的东西——中文原因已由提示条当场显示（[method _hint]），
+## 再发一条信号只是让接线层转一圈什么也不做。
+signal equip_committed
+
 ## 门面（需实现 current_caster_id / select_actor / enemy_at / ally_at /
 ## hand_snapshot / play_controller 等同形状方法）。
 var _layout: Variant = null
@@ -67,6 +82,8 @@ var _visual: RefCounted = DragVisualScript.new()
 var _hint_printer: Callable = Callable()
 ## 是否启用（场景未就绪 / 面板打开时可由上层关掉）。
 var _enabled: bool = true
+## 装佩 / 卸下的手势与结算转发（拖拽那条绑定路走它；本层只做事件归一）。
+var _equip_gesture: RefCounted = EquipGestureScript.new()
 
 
 func _init() -> void:
@@ -90,8 +107,29 @@ func setup(p_layout: Variant, p_hint_printer: Callable = Callable()) -> void:
 	_provider.call(&"setup", p_layout, _cost_source())
 	_flow = FlowScript.new()
 	_flow.call(&"setup", _controller, _provider)
+	# 装佩那条路自带两个出口：生效时发 [signal equip_committed]（接线层重画），
+	# 中英文案都走同一个提示回调——结算层给的句子原样显示。
+	_equip_gesture.call(&"setup", p_layout,
+			Callable(self, &"_on_equip_committed"), _hint_printer)
 	# 视觉层同样在注入后才认识门面与供给（它要问「这张卡能不能放这儿」「那个人在哪」）。
 	_visual.call(&"attach", self, p_layout, _provider)
+
+
+## 注入装佩结算适配层（[code]CombatEquipBridge[/code] 或同形状桩）。[br]
+## [br][b]为什么单独一口[/b]：它要的是战斗系统 + 卡牌系统 + 绑定系统三件依赖，
+## 与 [method setup] 的战场门面不是同一批；生产由交互挂载模块在装配后接上，
+## 旧测试桩不接也能跑（功法卡拖到友方退化为切施法者）。[br]
+## [br][b]顺手转给数据供给[/b]：拖拽高亮要问「这张卡能不能装」，判据与释放同源
+## （[code]CombatPlayFlow.drop[/code] 也问它）。
+func set_equip_source(p_equip: Object) -> void:
+	_equip_gesture.call(&"set_equip_source", p_equip)
+	if _provider != null and (_provider as Object).has_method(&"set_equip_source"):
+		(_provider as Object).call(&"set_equip_source", p_equip)
+
+
+## 装佩 / 卸下真的生效了（手势模块的回调出口——转发成本层信号）。
+func _on_equip_committed() -> void:
+	equip_committed.emit()
 
 
 ## 启用 / 停用输入（模态面板打开时由上层关掉——避免点穿）。
@@ -117,14 +155,18 @@ func get_drag_visual() -> RefCounted:
 	return _visual
 
 
-## 全局坐标 → 命中结果 [code]{card_id, enemy_id, ally_id}[/code]（未命中为 -1）。[br]
-## [br][b]优先级[/b]：手牌 > 我方角色 > 敌方角色——手牌在最上层绘制，
-## 玩家点到的就是看到的。
+## 全局坐标 → 命中结果 [code]{card_id, enemy_id, ally_id, slot}[/code]（未命中为 -1）。[br]
+## [br][b]优先级[/b]：手牌 > 角色卡上的槽位格 > 我方角色 > 敌方角色——手牌在最上层绘制，
+## 玩家点到的就是看到的；槽位格画在角色卡[b]里面[/b]，故必须先问它再问整张卡
+## （否则点图标会被当成「点这张卡」而切施法者）。
+## [br][b]slot[/b]：命中已占槽位时是 [code]{character_id, slot_type, slot_index}[/code]，
+## 否则空字典。
 func hit_test(p_global_pos: Vector2) -> Dictionary:
 	return {
 		"card_id": _card_at(p_global_pos),
 		"enemy_id": _enemy_at(p_global_pos),
 		"ally_id": _ally_at(p_global_pos),
+		"slot": _slot_at(p_global_pos),
 	}
 
 
@@ -157,7 +199,12 @@ func _handle_button(event: InputEventMouseButton) -> void:
 				_hint(NOT_PLAY_PHASE_HINT)
 				return
 			var hit: Dictionary = hit_test(button.global_position)
-			_gesture.call(&"press", int(hit["card_id"]), button.global_position)
+			var card_id: int = int(hit["card_id"])
+			if card_id >= 0:
+				_gesture.call(&"press", card_id, button.global_position)
+			else:
+				# 手牌没命中才轮到角色卡上的槽位格——图标画在卡里，先问它再问整张卡。
+				_press_slot(hit.get("slot", {}), button.global_position)
 			accept_event()
 			return
 		_release(button.global_position)
@@ -179,15 +226,38 @@ func _handle_button(event: InputEventMouseButton) -> void:
 func _handle_motion(event: InputEventMouseMotion) -> void:
 	if bool(_gesture.call(&"is_pressed")):
 		if bool(_gesture.call(&"move", event.global_position)):
-			_visual.call(&"begin", int(_gesture.call(&"pressed_card_id")),
-					event.global_position)
+			_begin_drag_visual(event.global_position)
 		if bool(_gesture.call(&"is_dragging")):
-			_visual.call(&"follow", int(_gesture.call(&"pressed_card_id")),
-					event.global_position)
+			_follow_drag_visual(event.global_position)
 		return
 	# 没按下时顺带维护悬停态：手牌是叠着排的，悬停卡要抬起来并置顶，
 	# 否则被邻居遮住 1/3 的卡永远看不全（老板 2026-11-28 的诉求）。
 	_set_hovered(_card_at(event.global_position))
+
+
+## 起拖的视觉——来源是手牌还是角色身上的槽位格，两条取数链路不同。
+func _begin_drag_visual(p_global_pos: Vector2) -> void:
+	if int(_gesture.call(&"pressed_source")) == GestureScript.SOURCE_SLOT:
+		_visual.call(&"begin_named",
+				_equip_gesture.call(&"slot_label", _gesture.call(&"pressed_slot")),
+				p_global_pos)
+		return
+	_visual.call(&"begin", int(_gesture.call(&"pressed_card_id")), p_global_pos)
+
+
+## 拖拽中的视觉——槽位来源跟的是手牌区落点，手牌来源跟的是角色落点。
+func _follow_drag_visual(p_global_pos: Vector2) -> void:
+	if int(_gesture.call(&"pressed_source")) == GestureScript.SOURCE_SLOT:
+		_visual.call(&"follow_slot", p_global_pos)
+		return
+	_visual.call(&"follow", int(_gesture.call(&"pressed_card_id")), p_global_pos)
+
+
+## 按下角色卡上的槽位格（无命中时按空白处理——手势照样起，拖动仍可发生）。
+## [br][b]分流归 [code]CombatEquipGesture[/code][/b]：`press_slot` 的四个形参与
+## 「空槽位怎么算」都是那条绑定路的事，本层只把命中结果递过去。
+func _press_slot(p_slot: Variant, p_global_pos: Vector2) -> void:
+	_equip_gesture.call(&"press_slot", p_slot, p_global_pos, _gesture)
 
 
 ## 把悬停的卡实例 ID 交给手牌区（-1 = 没有悬停）。
@@ -218,18 +288,31 @@ func _release(p_global_pos: Vector2) -> void:
 	var card_id: int = int(outcome.get("card_id", -1))
 	if kind == GestureScript.KIND_NONE:
 		return
+	# 拖的是角色身上那一格 → 松手只有一个去向：手牌区（卸下）。其余落点都不生效。
+	if int(outcome.get("source", GestureScript.SOURCE_NONE)) == GestureScript.SOURCE_SLOT:
+		if kind == GestureScript.KIND_DRAG:
+			_equip_gesture.call(&"drop_slot", outcome, p_global_pos)
+		return
 	if kind == GestureScript.KIND_DRAG:
 		_act(_flow.call(&"drop", card_id, _target_at(p_global_pos)))
 		return
 	_action_at(p_global_pos, card_id)
 
 
-## 释放位置命中的角色 ID（敌方或我方；无命中 -1）。
+## 松手处的目标角色 ID（敌方优先，其次我方；无命中 -1）。
 func _target_at(p_global_pos: Vector2) -> int:
 	var enemy_id: int = _enemy_at(p_global_pos)
 	if enemy_id >= 0:
 		return enemy_id
 	return _ally_at(p_global_pos)
+
+
+## 全局坐标命中的[b]已占槽位格[/b]（[code]{character_id, slot_type, slot_index}[/code]；
+## 未命中为空字典）。[br]
+## [br][b]几何与文字都归 [code]CombatEquipGesture[/code][/b]——本层只负责「先问我方
+## 角色，再把坐标递过去」这一步事件归一。
+func _slot_at(p_global_pos: Vector2) -> Dictionary:
+	return _equip_gesture.call(&"slot_at", p_global_pos, _ally_at(p_global_pos))
 
 
 ## 点击分流：手牌 > 我方角色 > 敌方目标 > 空白。
@@ -268,6 +351,11 @@ func _act(p_outcome: Dictionary) -> void:
 		# 拖到友方身上而卡不是治友方的 → 换这个人行动（与点我方角色同一语义）。
 		# 真正的切换在本层调门面——手势语义是纯类，不碰节点（见 flow 类文档）。
 		_switch_actor(int(result.get("character_id", -1)))
+	elif status == FlowScript.STATUS_EQUIP_REQUESTED:
+		# 功法 / 法宝拖到自家道友身上 → 装上去（结算与反馈都归装佩手势模块）。
+		_equip_gesture.call(&"equip_card",
+				int(result.get("card_instance_id", -1)),
+				int(result.get("character_id", -1)))
 
 
 ## 切换当前操作角色（拖到友方角色上时走这条；与点击路径同一个出口）。

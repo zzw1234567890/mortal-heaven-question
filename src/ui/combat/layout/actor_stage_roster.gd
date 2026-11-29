@@ -99,6 +99,28 @@ func get_card(p_character_id: int) -> Control:
 	return card
 
 
+## 重读全部在场角色的功法 / 法宝计数并写回卡面（装佩 / 卸下之后调用）。[br]
+## [br][b]为什么整表刷而不是只刷那一个角色[/b]：层数不多（上限两侧各若干），
+## 而绑定表是 Autoload——卸下的卡可能落到别的角色身上、叠层数也会变；
+## 逐个精算「谁变了」不值这个复杂度，漏刷的代价却是玩家看到卡面与绑定不一致。[br]
+## [br][b]取数仍走取数入口[/b]（[code]binding_counts[/code]）——本类不直接读绑定系统，
+## 与建卡时同一条链路（零状态所有权，ADR-0031 §2）。[br]
+## [b]返回[/b]: 刷新的卡数（取数入口不可用时为 0）。
+func refresh_bindings() -> int:
+	if _reader == null or not _reader.has_method(&"binding_counts"):
+		return 0
+	var refreshed: int = 0
+	for character_id: int in cards.keys():
+		var card: Control = get_card(character_id)
+		if card == null:
+			continue
+		var bindings: Dictionary = _reader.call(&"binding_counts", character_id)
+		card.call(&"set_bindings", int(bindings.get("gongfa", 0)),
+				int(bindings.get("fabao", 0)))
+		refreshed += 1
+	return refreshed
+
+
 ## 已建卡数量（两侧合计）。
 func count() -> int:
 	return cards.size()

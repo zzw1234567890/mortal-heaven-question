@@ -23,6 +23,8 @@ const InteractionScript := preload("res://src/feature/combat/combat_scene_intera
 const BagScript := preload("res://src/feature/combat/combat_scene_bag.gd")
 ## 底部条牌库/弃牌计数订阅（pile_changed → DeckCounter；tech-debt DEBT-CUI-010）。
 const DeckWiringScript := preload("res://src/feature/combat/combat_deck_wiring.gd")
+## 战斗拖拽的装佩 / 卸下结算适配层（拖拽 → [code]character_equip.gd[/code] 的唯一入口）。
+const EquipBridgeScript := preload("res://src/feature/inventory/combat_equip_bridge.gd")
 
 ## 容器场景（[code]combat_scene.gd[/code]——只经公开成员与公开方法交互）。
 var _scene: Control = null
@@ -182,10 +184,20 @@ func _deck_counter() -> Control:
 
 
 ## 出牌交互层 + 手牌供给——装配与开关委托 [code]combat_scene_interaction.gd[/code]
-## （手势入口、供牌时机、退订）。
+## （手势入口、供牌时机、退订）。[br]
+## [br][b]装佩适配层在这里接上[/b]：拖拽链路本身在交互层（已由 [method wire] 装好），
+## 但「装到谁身上」的结算要走 [code]character_equip.gd[/code]——那需要战斗系统、
+## 卡牌系统、绑定系统三件依赖，查表集中在本模块（同 [method wire_bag] 的口径：
+## 漏接依赖不会报错、只会静默降级，故依赖取数一处可核）。[br]
+## [br][b]接在 [method wire] 之后[/b]：输入层是 [code]wire[/code] 里才建出来的，
+## 先接等于接给空对象。
 func wire_interaction() -> RefCounted:
 	var wiring: RefCounted = InteractionScript.new()
 	wiring.call(&"wire", _root, _combat(), _autoload(&"CostSystem"), _reduce_motion())
+	var equip: RefCounted = EquipBridgeScript.new()
+	equip.call(&"setup", _combat(), _autoload(&"CardSystem"),
+			_autoload(&"BindingManager"), _autoload(&"GameStateManager"))
+	_root.call(&"set_equip_source", equip)
 	return wiring
 
 

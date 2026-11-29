@@ -35,6 +35,17 @@ const STATUS_REJECTED: StringName = &"rejected"
 ## [code]select_actor[/code]（本类不碰节点，见类文档）。[br]
 ## [b]不确认出牌、不改选中[/b]：卡还拎在手里，选择不被这一下打断。
 const STATUS_ACTOR_PICKED: StringName = &"actor_picked"
+## 功法 / 法宝拖到我方角色身上——这一下是[b]装佩[/b]，不是出牌。[br]
+## [br][b]为什么不在这类里结算[/b]：装佩要走 [code]CharacterEquip[/code] →
+## [code]BindingManager[/code] → 手牌的取走，全是节点与 Autoload 的事；本类是纯类
+## （见类文档），只报「谁要把哪张装给谁」。[br]
+## [br][b]载荷[/b]：[code]{card_instance_id, character_id}[/code]。
+const STATUS_EQUIP_REQUESTED: StringName = &"equip_requested"
+## 角色卡上的一格拖到了「手牌区」——这一下是[b]卸下[/b]。[br]
+## [br][b]为什么与装佩分成两个状态[/b]：两者的载荷完全不同（一个带手牌卡实例 ID、
+## 一个带绑定位三元组），合成一个状态会让调用方按「有没有卡 ID」猜分支。
+## [br][b]载荷[/b]：[code]{character_id, slot_type, slot_index}[/code]。
+const STATUS_UNEQUIP_REQUESTED: StringName = &"unequip_requested"
 
 ## 目标策略 / 点选规则 / 结果（全部单一来源，本类不重复常量）。
 const Policy := preload("res://src/ui/combat/shared/combat_target_policy.gd")
@@ -107,6 +118,11 @@ func click_target(p_target_id: int) -> Dictionary:
 func drop(p_card_instance_id: int, p_target_id: int) -> Dictionary:
 	if _controller == null:
 		return _rejected(PlayResult.fail(PlayResult.REASON_NO_COMBAT))
+	# 功法 / 法宝拖到我方角色身上 = 装到该角色身上，[b]不是打出[/b]（不扣费、不进弃牌堆）。
+	# 放在友方分流之前：可装佩的卡对「拖到自家道友身上」只有一个解释。
+	if p_target_id >= 0 and _is_ally(p_target_id) \
+			and _is_equippable(p_card_instance_id):
+		return _equip_requested(p_card_instance_id, p_target_id)
 	if p_target_id >= 0 and _is_ally(p_target_id) \
 			and not _targets_ally(p_card_instance_id):
 		return _actor_picked(p_target_id)
@@ -243,6 +259,16 @@ func _is_valid_drop(p_card_instance_id: int, p_target_id: int) -> bool:
 	return _is_enemy(p_target_id)
 
 
+## 这张卡能不能[b]装佩[/b]（功法 / 法宝）。[br]
+## [br][b]提供者缺判据时返回 false[/b]（旧桩）：行为与改造前一致——拖到友方身上
+## 仍走「切施法者」，不因为一次升级把老替身的行为改掉。
+func _is_equippable(p_card_instance_id: int) -> bool:
+	if _provider == null \
+			or not (_provider as Object).has_method(&"is_equippable_card"):
+		return false
+	return bool(_provider.call(&"is_equippable_card", p_card_instance_id))
+
+
 func _is_selected(p_card_instance_id: int) -> bool:
 	return _controller != null \
 			and int(_controller.call(&"get_selected_card_id")) == p_card_instance_id
@@ -255,6 +281,13 @@ func _result(p_status: StringName) -> Dictionary:
 ## 「切施法者」的结果（载荷带角色 ID——输入层拿它调门面，本类不碰节点）。
 func _actor_picked(p_character_id: int) -> Dictionary:
 	return {"status": STATUS_ACTOR_PICKED, "result": {"character_id": p_character_id}}
+
+
+## 「装佩」的结果（载荷带卡与目标角色——真正的结算由输入层走适配层）。
+func _equip_requested(p_card_instance_id: int, p_character_id: int) -> Dictionary:
+	return {"status": STATUS_EQUIP_REQUESTED, "result": {
+		"card_instance_id": p_card_instance_id, "character_id": p_character_id,
+	}}
 
 
 func _played(p_result: Dictionary) -> Dictionary:

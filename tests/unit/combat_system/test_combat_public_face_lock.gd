@@ -11,7 +11,7 @@ extends GutTest
 ## 静默返回 null，不报语法错。故先把「面」钉成反射快照，拆完复跑。
 ##
 ## [b]锁什么[/b]：
-##   · 46 个公开方法 + 98 个私有方法的[形参个数 / 默认参数个数 / 默认参数值]
+##   · 48 个公开方法 + 98 个私有方法的[形参个数 / 默认参数个数 / 默认参数值]
 ##   · [enum CombatPhase] 7 项 + [enum CombatResult] 4 项的取值（产品代码按名直取）
 ##   · 10 个 Cat 2b 信号的载荷参数个数
 ##   · 4 个脚本常量仍可解析且指向同一路径（子模块 preload 与外部 [code]CombatScript[/code] 引用）
@@ -50,6 +50,8 @@ const EXPECTED_PUBLIC: Dictionary = {
 	"set_reward_rng_seed": [1, []], "set_rng_seed": [1, []],
 	"set_scene_change": [1, []], "set_scene_manager": [1, []],
 	"set_timer_exceeded": [0, []], "shuffle_discard_into_deck": [0, []],
+	# 装佩 / 卸下：卡离开 / 回到手牌（都不进弃牌堆——装佩不是打出）。
+	"take_card_from_hand": [1, []], "return_card_to_hand": [1, []],
 }
 
 ## 私有方法快照——测试与 16 个 RefCounted 子模块经 [code].call("_xxx")[/code] /
@@ -168,11 +170,11 @@ func _assert_methods(snapshot: Dictionary, label: String) -> void:
 
 
 # ============================================================================
-# 1. 方法面：46 公开 + 98 私有，签名逐位不变
+# 1. 方法面：48 公开 + 98 私有，签名逐位不变
 # ============================================================================
 
 func test_public_methods_locked() -> void:
-	assert_eq(EXPECTED_PUBLIC.size(), 46, "公开方法快照应 46 个")
+	assert_eq(EXPECTED_PUBLIC.size(), 48, "公开方法快照应 48 个（2026-11-29 新增 take_card_from_hand / return_card_to_hand）")
 	_assert_methods(EXPECTED_PUBLIC, "公开")
 
 

@@ -180,6 +180,47 @@ func set_bindings(p_gongfa: int, p_fabao: int) -> void:
 	_refresh()
 
 
+## 卡内局部坐标命中的[b]已占[/b]槽位图标——[code]{slot_type, slot_index}[/code]；
+## 未命中返回空字典。[br]
+## [br][b]为什么只认已占的格[/b]：空槽上没有东西可拖——把一格空位判成可拖，
+## 玩家会拖出一片空气，松手后什么也没发生。[br]
+## [br][b]几何只有一个定义处[/b]：格位矩形问 [code]CharacterCardPainter.side_slot_rect[/code]
+## （与画出来的是同一个函数），本方法只负责「点在谁身上」。
+func binding_slot_at_local(p_local: Vector2) -> Dictionary:
+	for left: bool in [true, false]:
+		var count: int = gongfa_count if left else fabao_count
+		for index: int in range(count):
+			if Painter.side_slot_rect(self, left, index).has_point(p_local):
+				return {"slot_type": Painter.SLOT_GONGFA if left
+						else Painter.SLOT_FABAO, "slot_index": index}
+	return {}
+
+
+## 某一格图标的卡内局部矩形（拖拽起点 / 命中测试的坐标来源）。[br]
+## [br]未知槽类返回空矩形（调用方据此判「这一格不存在」）。
+func binding_slot_rect_local(p_slot_type: int, p_slot_index: int) -> Rect2:
+	if p_slot_type != Painter.SLOT_GONGFA and p_slot_type != Painter.SLOT_FABAO:
+		return Rect2()
+	return Painter.side_slot_rect(self, p_slot_type == Painter.SLOT_GONGFA,
+			p_slot_index)
+
+
+## 某一格图标的[b]中心[/b]（卡内局部坐标——测试与拖拽起点用）。
+func binding_slot_center_local(p_slot_type: int,
+		p_slot_index: int) -> Vector2:
+	var rect: Rect2 = binding_slot_rect_local(p_slot_type, p_slot_index)
+	return rect.get_center() if rect.size.x > 0.0 else Vector2.ZERO
+
+
+## 本卡已占的格数——[param p_slot_type] 那一类（卡面画几格就用它）。
+func filled_slot_count(p_slot_type: int) -> int:
+	if p_slot_type == Painter.SLOT_GONGFA:
+		return gongfa_count
+	if p_slot_type == Painter.SLOT_FABAO:
+		return fabao_count
+	return 0
+
+
 ## 设置 buff/debuff 计数（L4——状态系统信号驱动；实际图标集归美术管线）。
 func set_status_effects(p_buff: int, p_debuff: int) -> void:
 	buff_count = clampi(p_buff, 0, BUFF_LIMIT)

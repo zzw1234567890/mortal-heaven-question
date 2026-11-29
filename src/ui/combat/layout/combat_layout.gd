@@ -221,6 +221,25 @@ func clear_battle_roster() -> void:
 	_assembly.call(&"clear_roster")
 
 
+## 重读绑定表并写回全部角色卡的功法 / 法宝计数（装佩 / 卸下之后调用）。[br]
+## [br][b]为什么要门面这一口[/b]：绑定变了之后卡面要重画，而「卡在哪、怎么画」只有
+## 装配台知道；场景接线拿不到装配台，只能走门面。返回刷新的卡数（0 = 未装配）。
+func refresh_bindings() -> int:
+	if _assembly == null:
+		return 0
+	return int(_assembly.call(&"refresh_bindings"))
+
+
+## 注入装佩结算适配层（[code]CombatEquipBridge[/code] 或同形状桩）。[br]
+## [br][b]必须在 [method setup_interaction] 之后调[/b]（那一步才建出输入层）；
+## 未装配时静默跳过——交互层缺席的路径本来就收不到拖拽手势。[br]
+## [br][b]为什么单独一口而不是 [method setup_feedback] 的形参[/b]：它要的是
+## 战斗系统 + 卡牌系统 + 绑定系统三件依赖，由场景侧自己组装（本层不认 Autoload）。
+func set_equip_source(p_equip: Object) -> void:
+	if _interaction != null:
+		_interaction.call(&"set_equip_source", p_equip)
+
+
 ## UI 出牌请求——裁定施法者后转交 [code]CombatSystem.play_card()[/code]。
 func play_card(p_card_instance_id: int, p_target_indices: Array) -> bool:
 	return bool(_assembly.call(&"play_card", p_card_instance_id, p_target_indices))

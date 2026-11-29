@@ -127,7 +127,13 @@ func unbind() -> void:
 
 # === 输入接线 ================================================================
 
-## 订阅「出牌已提交」——重画手牌并同步选中（打出的卡离开手牌后自清）。
+## 订阅「出牌已提交」与「装佩 / 卸下已生效」——重画手牌并同步选中。[br]
+## [br][b]为什么装佩要单接一条[/b]：它不出牌（不扣费、不进弃牌堆），
+## 但同样会让手牌少一张 / 多一张、让角色卡上的格子多一格 / 少一格；
+## 混用 [signal CombatInputLayer.play_committed] 会让「出牌成功」的刷新
+## 跑到装佩路径上。[br]
+## [br][b]被拒不接信号[/b]：被拒时绑定与手牌一字未动，没有要刷新的东西——
+## 中文原因已由提示条当场显示（见 [code]CombatInputLayer._apply_equip_result[/code]）。
 func _connect_input(p_interaction: Variant) -> void:
 	if p_interaction == null or not (p_interaction as Object).has_method(&"get_input_layer"):
 		return
@@ -136,6 +142,10 @@ func _connect_input(p_interaction: Variant) -> void:
 		return
 	if not (input as Object).is_connected(&"play_committed", _on_play_committed):
 		(input as Object).connect(&"play_committed", _on_play_committed)
+	if (input as Object).has_signal(&"equip_committed") \
+			and not (input as Object).is_connected(&"equip_committed",
+					_on_equip_committed):
+		(input as Object).connect(&"equip_committed", _on_equip_committed)
 
 
 ## 结束出牌按钮 → [method CombatSystem.confirm_end_turn]。[br]
@@ -179,6 +189,31 @@ func _on_play_committed() -> void:
 		if input != null and input.has_method(&"get_flow"):
 			hand_wiring.call(&"sync_selection", input.call(&"get_flow"))
 	# 手牌换了节点，焦点环的 NodePath 要跟着重建（旧路径指向已释放的卡节点）。
+	if focus_chain != null:
+		focus_chain.call(&"rebuild")
+
+
+## 装佩 / 卸下已生效 → 手牌区与角色卡两处一起重画。[br]
+## [br][b]两处都要刷的理由[/b]：一条绑定记录同时被两个画面读——手牌区按手牌快照
+## 重排（少 / 多一张），角色卡按绑定表重算侧栏格数（多 / 少一格）。只刷一边的
+## 症状是「卡从手上消失了但人身上没有」或反过来，玩家会以为操作失败又做一次。[br]
+## [br][b]选中态跟着同步[/b]：装走的那张若正是当前选中的，选中必须自清——
+## 否则下一张卡点一下就会用旧的选中态确认出牌。[br]
+## [br][b]为什么不复用 [method _on_play_committed][/b]：那条路还要处理「打出的卡
+## 从手牌消失」之外的语义（费用刷新由 [code]cost_changed[/code] 单独驱动），
+## 而装佩根本不碰费用；两条路共用一半、各自留一半，比合成一条再到处判分支清楚。
+func _on_equip_committed() -> void:
+	if hand_wiring != null:
+		hand_wiring.call(&"refresh")
+	var interaction: Variant = _layout.call(&"interaction") if _layout != null else null
+	if interaction != null and hand_wiring != null:
+		var input: Variant = interaction.call(&"get_input_layer")
+		if input != null and input.has_method(&"get_flow"):
+			hand_wiring.call(&"sync_selection", input.call(&"get_flow"))
+	# 绑定表动了 → 角色卡侧栏格数重读（角色卡不订阅绑定系统，只能由接线推）。
+	if _layout != null and _layout.has_method(&"refresh_bindings"):
+		_layout.call(&"refresh_bindings")
+	# 手牌节点换了，焦点环的 NodePath 要跟着重建（同 [method _on_play_committed]）。
 	if focus_chain != null:
 		focus_chain.call(&"rebuild")
 

@@ -11,6 +11,11 @@ extends RefCounted
 
 ## 共享图集与纯函数模块（story 001/002 唯一落地处——禁止内联）。
 const Icons := preload("res://src/ui/combat/shared/combat_icon_atlas.gd")
+
+## 绑定位类型字面值（与 [code]BindingRecord.BindingSlot[/code] /
+## [code]CharacterEquip.SLOT_*[/code] 同值——本模块只用来分左右两栏，不参与结算）。
+const SLOT_GONGFA: int = 0
+const SLOT_FABAO: int = 1
 const Rules := preload("res://src/ui/combat/shared/combat_ui_rules.gd")
 ## 阵亡判定与视觉规格（判定收在那边，本模块只画）。
 const DefeatMarker := preload("res://src/ui/combat/layout/combat_card_defeat_marker.gd")
@@ -185,6 +190,20 @@ static func draw_border(p_host: Control) -> void:
 				Style.BORDER_WIDTH, Style.DASH_LENGTH, true)
 
 
+## L2 侧栏第 [param p_index] 格图标的矩形（宿主局部坐标）。[br]
+## [br][b]为什么抽成函数[/b]：图标几何只有一个定义处——[method draw_side_icons] 画它，
+## 拖拽装佩的命中测试问它。各写一份的话，画面上那一格与实际能拖的那一格会错位。
+static func side_slot_rect(p_host: Control, p_left_side: bool,
+		p_index: int) -> Rect2:
+	if p_host == null or p_index < 0:
+		return Rect2()
+	var x: float = Style.ICON_ORIGIN if p_left_side \
+			else p_host.size.x - Style.SIDE_BAR_WIDTH + Style.ICON_ORIGIN
+	var y: float = Style.ICON_SLOT_TOP \
+			+ float(p_index) * (Style.ICON_SIZE + Style.ICON_GAP)
+	return Rect2(x, y, Style.ICON_SIZE, Style.ICON_SIZE)
+
+
 ## L2 侧栏图标绘制（同图集合批——左功法/右法宝竖排）。[br]
 ## [br][b]背板整栏一条[/b]：半透明底衬按当前图标数定高——空侧栏不画底衬。
 static func draw_side_icons(p_host: Control, left_side: bool) -> void:
@@ -196,17 +215,14 @@ static func draw_side_icons(p_host: Control, left_side: bool) -> void:
 	# 0 件时也留出 SIDE_MIN_SLOTS 格空槽：以前只有 count>0 才画，玩家
 	# 看到的是一张没有功法/法宝栏的卡（老板 2026-11-28 的反馈）。
 	var slot_count: int = maxi(count, Style.SIDE_MIN_SLOTS)
-	var x: float = Style.ICON_ORIGIN if left_side \
-			else p_host.size.x - Style.SIDE_BAR_WIDTH + Style.ICON_ORIGIN
-	var backing: Rect2 = Rect2(x - Style.ICON_BACKING_INSET, Style.ICON_ORIGIN,
-			Style.SIDE_BAR_WIDTH,
+	var first: Rect2 = side_slot_rect(p_host, left_side, 0)
+	var backing: Rect2 = Rect2(first.position.x - Style.ICON_BACKING_INSET,
+			Style.ICON_ORIGIN, Style.SIDE_BAR_WIDTH,
 			float(slot_count) * (Style.ICON_SIZE + Style.ICON_GAP)
 			+ Style.ICON_BACKING_INSET)
 	p_host.draw_texture_rect_region(atlas, backing, backing_region)
 	for i: int in slot_count:
-		var y: float = Style.ICON_SLOT_TOP \
-				+ float(i) * (Style.ICON_SIZE + Style.ICON_GAP)
-		var slot: Rect2 = Rect2(x, y, Style.ICON_SIZE, Style.ICON_SIZE)
+		var slot: Rect2 = side_slot_rect(p_host, left_side, i)
 		if i < count:
 			p_host.draw_texture_rect_region(atlas, slot, icon_region)
 		else:

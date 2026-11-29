@@ -30,12 +30,30 @@ const Policy := preload("res://src/ui/combat/shared/combat_target_policy.gd")
 var _stage: Variant = null
 ## 费用数据源（需实现 [code]can_afford(cost)[/code]；可空）。
 var _cost_source: Node = null
+## 装佩来源（需实现 [code]is_equippable_card(id)[/code]——战斗侧的结算适配层；可空）。
+var _equip_source: Object = null
 
 
 ## 注入数据源（全部可空——缺失时对应能力退化为宽松默认，不抛错）。
 func setup(p_stage: Variant, p_cost_source: Node = null) -> void:
 	_stage = p_stage
 	_cost_source = p_cost_source
+
+
+## 注入装佩来源（[code]CombatEquipBridge[/code] 或同形状桩）。[br]
+## [br][b]为什么是单独一口而不是塞进 [method setup][/b]：旧的桩替身只实现
+## [code]setup(stage, cost)[/code] 两个形参——多加一个位置参数会让它们全部解析失败。
+func set_equip_source(p_source: Object) -> void:
+	_equip_source = p_source
+
+
+## 这张卡能不能[b]装佩[/b]（功法 / 法宝——拖到我方角色身上是「装」而不是「打出」）。[br]
+## [br][b]判据不在这里写[/b]：类型 → 槽位的映射归结算层（[code]CharacterEquip.slot_type_of[/code]），
+## 本类只转发。来源缺失 → false（桩环境里所有卡照旧走出牌，行为与改造前一致）。
+func is_equippable_card(p_card_instance_id: int) -> bool:
+	if _equip_source == null or not _equip_source.has_method(&"is_equippable_card"):
+		return false
+	return bool(_equip_source.call(&"is_equippable_card", p_card_instance_id))
 
 
 ## 卡面目标词（查不到返回空串——按未知词处理，允许自由选目标）。
