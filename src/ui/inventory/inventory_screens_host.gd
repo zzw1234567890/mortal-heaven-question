@@ -1,5 +1,5 @@
 class_name InventoryScreensHost
-extends Control
+extends "res://src/ui/inventory/inventory_screens_host_flow.gd"
 ## InventoryScreensHost —— 从主菜单打开的「背包 + 角色状态」双页界面（纯代码构建 UI）。[br]
 ## [br][b]为什么要一个宿主而不是两个按钮两个铺满层[/b]：两个界面共用同一次打开的
 ## 生命周期（同一次 Esc 拦截、同一次「返回主菜单」），分两个顶层铺满层会让
@@ -34,53 +34,6 @@ extends Control
 ## [code]shop_node_presenter.gd[/code]（面板发意图、宿主调系统）、
 ## [code]inventory_screen.gd[/code] / [code]character_status_screen.gd[/code]。
 
-## 两页的脚本（宿主只负责挂载与接线——见上）。[br]
-## [br][b]两个模型不经 preload[/b]：它们是外部注入的 RefCounted（装配点在主菜单 /
-## 测试装置）——宿主自己 new 一个模型等于绕开注入、在无 Autoload 的环境里静默走降级分支。
-const InventoryScript := preload("res://src/ui/inventory/inventory_screen.gd")
-const StatusScript := preload("res://src/ui/inventory/character_status_screen.gd")
-## 背包内使用丹药的结算层（本宿主是它在生产路径上的唯一调用方）。
-const PillUseScript := preload("res://src/feature/inventory/inventory_pill_use.gd")
-## 角色装佩 / 卸下的结算层（角色状态页的确认 → 走它；本宿主同样是唯一调用方）。
-const EquipScript := preload("res://src/feature/inventory/character_equip.gd")
-## 输入锁持有者（申请 / 释放 / 退场兜底——见类文档「输入锁拆出去了」）。
-const InputLockScript := preload("res://src/ui/inventory/inventory_input_lock.gd")
-
-## 锁来源标识——与设置面板同一把锁（同一时刻只该有一个全覆盖层）。
-const LOCK_SOURCE: StringName = &"inventory_screens"
-
-const TEXT_TITLE: String = "行囊与道友"
-## 页签按钮文案（顺序即页序）。
-const TAB_TEXTS: Array = ["背包", "角色状态"]
-## 页签间的分隔文案（写进页签按钮行，说明还有别的页）。
-const TEXT_TAB_HINT: String = "   （Tab 换页）"
-
-## 依赖注入（测试可替换——null 时由各页自己去找 Autoload）。
-var inventory_model: RefCounted = null
-var status_model: RefCounted = null
-## InputManager（写入同时转给锁持有者——该字段是既有注入口，不能悄悄失效）。[br]
-## [br][b]为什么用背后字段[/b]：getter 里读同名属性在 GDScript 里会递归调自己，
-## 必须落在一个私有字段上；setter 转发是必需的——生产路径在 [code]_init[/code]
-## 之后才赋值，只认构造那一刻的注入会让锁永远拿不到管理器。
-var input_manager: Node:
-	get: return _input_manager
-	set(value):
-		_input_manager = value
-		if _lock != null:
-			_lock.call(&"set_input_manager", value)
-## 丹药结算层（null 时本地 new——它自己去找 Autoload，全缺时其写入返回失败）。
-var pill_use: RefCounted = null
-## 装佩 / 卸下结算层（同上——注入优先，否则本地 new）。
-var character_equip: RefCounted = null
-
-var _tab_button: Button = null
-var _tab_index: int = 0
-var _pages: Array = []
-## InputManager 的背后字段（见 [member input_manager]）。
-var _input_manager: Node = null
-## 输入锁持有者（[method _init] 创建——只做申请 / 释放 / 兜底）。
-var _lock: RefCounted = null
-
 
 func _init() -> void:
 	name = "InventoryScreensHost"
@@ -91,73 +44,7 @@ func _init() -> void:
 	_build()
 
 
-func _exit_tree() -> void:
-	_lock.call(&"release")
 
-
-# ═══════════════════════════════════════════════════════════════════════════════
-# 对外
-# ═══════════════════════════════════════════════════════════════════════════════
-
-## 打开界面（幂等：已打开时只刷新，不重复申请输入锁）。[br]
-## [br]每次打开都让两页现读——关闭期间玩家可能刚打完一场（生命与收藏都变了）。
-func open() -> void:
-	visible = true
-	_lock.call(&"acquire")
-	show_page(_tab_index)
-
-## 关闭界面——隐藏但[b]留树[/b]（复用式单例，重开不重建控件）。[br]
-## [br]输入锁在这里释放：关闭是「玩家离开这一层」，锁不该留到下次打开。
-func close() -> void:
-	visible = false
-	_lock.call(&"release")
-
-
-## 是否处于打开态（主菜单据此决定「再点一次是开还是关」）。
-func is_open() -> bool:
-	return visible
-
-
-## 切到第 [param p_index] 页（越界夹到合法范围——不崩），并刷新该页。[br]
-## [br]换页只刷新目标页：另一页在返回时刷新即可（少一次无用读取）。
-func show_page(p_index: int) -> void:
-	if _pages.is_empty():
-		return
-	_tab_index = clampi(p_index, 0, _pages.size() - 1)
-	for index: int in range(_pages.size()):
-		var page: Control = _pages[index]
-		page.visible = index == _tab_index
-		if index == _tab_index:
-			_inject_model(index)
-			page.call(&"refresh")
-	_update_tab_text()
-
-
-## 当前页下标。
-func page_index() -> int:
-	return _tab_index
-
-
-## 页签文本（含当前页标记与换页提示）。
-func tab_text() -> String:
-	return _tab_button.text
-
-
-## 取某一页（测试与主菜单的取数口——[code]0[/code] 背包 / [code]1[/code] 角色状态）。
-func page(p_index: int) -> Control:
-	if p_index < 0 or p_index >= _pages.size():
-		return null
-	return _pages[p_index]
-
-
-## 测试用：按页签（切到下一页）。
-func press_tab() -> void:
-	_tab_button.emit_signal(&"pressed")
-
-
-# ═══════════════════════════════════════════════════════════════════════════════
-# 键盘（页签切换——Tab 与 Shift+Tab 都走同一个「下一页 / 上一页」出口）
-# ═══════════════════════════════════════════════════════════════════════════════
 
 ## 输入事件——Tab 换页；其余（左右键、Esc）交给当前页自己处理。[br]
 ## [br][b]为什么不拦左右键[/b]：背包页要用它切分类——宿主抢走就等于把页内的
@@ -239,83 +126,3 @@ func _add_page(p_page: Control, p_model: RefCounted, p_name: String) -> void:
 		p_page.connect(&"unequip_requested", _on_unequip_requested)
 	add_child(p_page)
 	_pages.append(p_page)
-
-
-## 背包页请求使用某一条目——交给结算层，然后把结果文案回填给面板。[br]
-## [br][b]面板不参与判断[/b]：用得成用不成、为什么用不成，全是结算层给的
-## [code]message[/code]；本宿主只做两件事——把句子显示出来、在真的消耗掉时刷新
-## （[code]consumed[/code] 为真才刷新：无谓的刷新会把玩家的游标弹回首行）。[br]
-## [br][b]先取文案再刷新[/b]：刷新会重置提示文案（模型缺失/空态都会改写它），
-## 顺序反了玩家就看不到系统给的那句话。
-func _on_item_use_requested(p_entry: Dictionary) -> void:
-	var page: Control = page(0)
-	var result: Dictionary = _resolve_pill_use().call(&"use_entry", p_entry)
-	var message: String = str(result.get("message", ""))
-	if bool(result.get("consumed", false)):
-		page.call(&"refresh")
-	page.call(&"show_message", message)
-
-
-## 丹药结算层——注入优先，否则本地 new（它自己去找 Autoload）。
-func _resolve_pill_use() -> RefCounted:
-	if pill_use != null:
-		return pill_use
-	return PillUseScript.new()
-
-
-## 角色状态页请求把某条装给某位道友——交给结算层，再把结果文案回填给面板。[br]
-## [br][b]与丹药同一条链路[/b]（见类文档「为什么结算在这里」）：面板不参与判断，
-## 用得成用不成、为什么用不成全是结算层给的 [code]message[/code]；[code]changed[/code]
-## 为真才刷新（无谓的刷新会把玩家的游标弹回首行）。[br]
-## [br][b]先取文案再刷新[/b]：刷新会重置提示文案（模型缺失/空态都会改写它），
-## 顺序反了玩家就看不到系统给的那句话。
-func _on_equip_requested(p_payload: Dictionary, p_target_character_id: int) -> void:
-	_settle_equip(_resolve_equip().call(&"equip", p_payload, p_target_character_id))
-
-
-## 角色状态页请求卸下某个绑定——同一条链路。
-func _on_unequip_requested(p_binding_id: int) -> void:
-	_settle_equip(_resolve_equip().call(&"unequip", p_binding_id))
-
-
-## 回填结算结果（装 / 卸共用——两者的返回形状一致）。
-func _settle_equip(p_result: Dictionary) -> void:
-	var page: Control = page(1)
-	if page == null:
-		return
-	var message: String = str(p_result.get("message", ""))
-	if bool(p_result.get("changed", false)):
-		page.call(&"refresh")
-	page.call(&"show_message", message)
-
-
-## 装佩结算层——注入优先，否则本地 new（它自己去找 Autoload）。
-func _resolve_equip() -> RefCounted:
-	if character_equip != null:
-		return character_equip
-	return EquipScript.new()
-
-
-## 把宿主当前持有的模型交给某一页。[br]
-## [br][b]为什么每次 [method show_page] 都要再交一次[/b]：模型的赋值可能晚于建页
-## ——主菜单先 [code]new[/code] 宿主、再赋 [code]inventory_model[/code] /
-## [code]status_model[/code]，而建页发生在宿主的 [code]_init[/code] 里（那时字段还是
-## null）。若只认建页那一刻的注入，生产路径会整页走「链路未就绪」的降级分支，
-## 而测试路径因为「先赋字段后建页」恰好掩盖了这个顺序问题。每次换页补接线，
-## 两条路径就都对了——且仍不缓存快照（读的永远是当前字段）。
-func _inject_model(p_index: int) -> void:
-	var page: Control = _pages[p_index]
-	if not page.has_method(&"set_model"):
-		return
-	var model: RefCounted = inventory_model if p_index == 0 else status_model
-	if model != null:
-		page.call(&"set_model", model)
-
-
-## 页签文本——当前页用方括号括起（同分类栏的双通道标记口径：文字承载状态）。
-func _update_tab_text() -> void:
-	var parts: Array = []
-	for index: int in range(TAB_TEXTS.size()):
-		var label: String = str(TAB_TEXTS[index])
-		parts.append("[%s]" % label if index == _tab_index else label)
-	_tab_button.text = TEXT_TITLE + "：" + "  ".join(parts) + TEXT_TAB_HINT
