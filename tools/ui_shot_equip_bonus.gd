@@ -83,7 +83,7 @@ func _shoot_hand_tooltip() -> void:
 	var template: Variant = _template(StringName(str((cards[hovered] as Dictionary)["card_kind"])))
 	var lines: Array = TextScript.hand_card_lines(cards[hovered], template)
 	var cursor: Vector2 = card_node.get_global_rect().position + Vector2(120.0, -20.0)
-	_show_tooltip(lines, cursor)
+	await _show_tooltip(lines, cursor)
 	print("[shot-equip] 手牌浮窗行数=%d 首行=%s 卡节点左上=%s"
 			% [lines.size(), str(lines[0]) if lines.size() > 0 else "-",
 			str(card_node.get_global_rect().position)])
@@ -113,7 +113,7 @@ func _shoot_slot_tooltip() -> void:
 	var slot_rect: Rect2 = card.call(&"binding_slot_rect_local", SLOT_GONGFA, 0)
 	var cursor: Vector2 = card.get_global_rect().position \
 			+ slot_rect.position + Vector2(slot_rect.size.x + 26.0, 0.0)
-	_show_tooltip(lines, cursor)
+	await _show_tooltip(lines, cursor)
 	print("[shot-equip] 槽位浮窗行=%s 该格加成=%s 左栏画的是=%s"
 			% [str(lines), str(bonus), str(card.call(&"slot_card_kinds", true))])
 	await _capture("ui_shot_equip_bonus_slot")
@@ -147,7 +147,7 @@ func _shoot_card_tooltip() -> void:
 		lines.append(extra)
 	var cursor: Vector2 = card.get_global_rect().position \
 			+ Vector2(card.size.x + 24.0, 40.0)
-	_show_tooltip(lines, cursor)
+	await _show_tooltip(lines, cursor)
 	print("[shot-equip] 整卡浮窗行=%s 汇总加成=%s（基础攻击 %d）"
 			% [str(lines), str(bonus), base_atk])
 	await _capture("ui_shot_card_tooltip")
@@ -309,11 +309,20 @@ func _begin_holder() -> void:
 	add_child(_holder)
 
 
-## 建浮窗并显示这几行（浮窗挂在 holder 下，坐标即 holder 坐标）。
+## 建浮窗并显示这几行（浮窗挂在 holder 下，坐标即 holder 坐标）。[br]
+## [br][b]为什么要 await 够帧数[/b]：[code]show_lines[/code] 只置 [code]visible[/code] 并
+## [code]queue_redraw()[/code]，本帧的绘制已经发生过了——紧接着取 [code]root.get_texture()[/code]
+## 拿到的是上一帧的图，浮窗一个字都不会有。其余造卡路径都有 [code]_settle[/code]，
+## 唯独浮窗没有，这就是三张图「数据通了、渲染没出来」的原因。
 func _show_tooltip(p_lines: Array, p_cursor: Vector2) -> void:
 	var tip: Control = TooltipScript.new()
 	_holder.add_child(tip)
 	tip.call(&"show_lines", p_lines, p_cursor)
+	await _settle(3)
+	print("[shot-equip] 浮窗诊断 visible=%s in_tree=%s size=%s global_rect=%s 宿主rect=%s"
+			% [str(tip.visible), str(tip.is_visible_in_tree()), str(tip.size),
+			str(tip.get_global_rect()), str(_holder.get_global_rect())])
+	await _settle(2)
 
 
 func _autoload(p_node_name: StringName) -> Node:

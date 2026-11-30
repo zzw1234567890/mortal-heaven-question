@@ -187,6 +187,74 @@ func test_hover_empty_slot_does_not_claim_an_item() -> void:
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
+# ④ 浮窗「看得见」：节点可见 + 有尺寸 + 矩形落在宿主里
+# ═══════════════════════════════════════════════════════════════════════════════
+
+func test_hovered_tooltip_is_visible_and_inside_the_host() -> void:
+	## 悬停后浮窗节点 [code]is_visible_in_tree()[/code] 为真、[code]size.x > 0[/code]、
+	## 且矩形完全落在宿主矩形内。[br]
+	## [br][b]为什么这三条要一起钉[/b]：前三组用例钉的是[b]浮窗收到了什么内容[/b]
+	## （[code]current_lines()[/code]），内容对而节点不可见时它们全绿——而玩家看到的
+	## 是[b]空白[/b]。这正是本轮报上来的形态：数据通了、屏幕上一个字都没有。[br]
+	## [br][b]为什么用 [code]is_visible_in_tree()[/code] 而不是 [code]visible[/code][/b]：
+	## 后者只是本节点的局部标志，父级隐藏时它照样是 [code]true[/code]——引擎自己的
+	## 绘制与拾取走的是树内可见性（同 [code]RealInputClickDriver._receives[/code] 口径）。[br]
+	## [br][b]为什么矩形要落在宿主里[/b]：浮窗挂在输入层之下，坐标是宿主局部坐标；
+	## 一旦越出宿主边界，父级一裁就是「节点可见、像素没有」——玩家同样什么都看不到。
+	# Arrange
+	await _open_battle_with_technique()
+	# Act
+	_hover_hand_card(_technique_index())
+	var tip: Control = _tooltip_node()
+	assert_not_null(tip, "前置：浮窗节点应已装配")
+	if tip == null:
+		return
+	var host: Control = _tooltip_host(tip)
+	# Assert
+	assert_gt(_tooltip_lines().size(), 0, "前置：悬停手牌时浮窗应有内容")
+	assert_true(tip.is_visible_in_tree(), "悬停后浮窗节点应在树内可见")
+	assert_gt(tip.size.x, 0.0, "悬停后浮窗应有正的宽度：size=%s" % str(tip.size))
+	assert_true(host.get_global_rect().encloses(tip.get_global_rect()),
+			"浮窗矩形应完全落在宿主矩形内：浮窗=%s 宿主=%s"
+			% [str(tip.get_global_rect()), str(host.get_global_rect())])
+
+
+func test_second_hover_keeps_the_box_next_to_the_cursor() -> void:
+	## 光标在同一张卡上挪十几像素后，盒子应跟着走——[b]不许跳回宿主左上角[/b]。[br]
+	## [br][b]这条是本轮那个真缺陷的回归[/b]：[code]box_rect[/code] 曾拿浮窗[b]自己
+	## 上一次的 [code]size[/code][/b] 当可用区域（[code]size if size.x > 0 else 视口[/code]）。
+	## 第一次调用时 [code]size[/code] 还是零、走视口，位置正确；第二次起可用区域缩小成
+	## 上一个盒子，钳边把位置压到 [code](SCREEN_MARGIN, SCREEN_MARGIN)[/code]——实测
+	## 光标在卡上、盒子跳到左上角 (12, 12)，而那里正压在顶栏之下（顶栏被抬到输入层
+	## 之上绘制），玩家看到的就是[b]什么都没有[/b]。[br]
+	## [br][b]为什么真实鼠标每移动一像素都会踩到[/b]：[code]show_lines[/code] 由
+	## [code]CombatHoverController.update[/code] 在每次鼠标移动时调用——第二次移动
+	## 就已经中招，不是罕见路径。[br]
+	## [br][b]为什么断言「跟着走」而不是「等于光标 + 14」[/b]：后者要把生产代码的
+	## 坐标换算在测试里再抄一遍（两处口径迟早漂移）；「挪一点 → 盒子挪一点」是同一个
+	## 性质的更粗但更强的表述——缺陷态下距离是几百像素，不是几十。
+	# Arrange
+	await _open_battle_with_technique()
+	var index: int = _technique_index()
+	_hover_hand_card(index)
+	var tip: Control = _tooltip_node()
+	assert_not_null(tip, "前置：浮窗节点应已装配")
+	if tip == null:
+		return
+	assert_gt(_tooltip_lines().size(), 0, "前置：第一次悬停应有内容")
+	var first: Vector2 = tip.position
+	# Act——光标在同一张卡上右移 14px（真实鼠标挪一格）
+	var node: Control = _hand_card_node(index)
+	_hover_hand_card_at(node, Vector2(node.size.x * 0.5 + 14.0, node.size.y * 0.25))
+	assert_gt(_tooltip_lines().size(), 0, "前置：第二次悬停仍应命中手牌")
+	var moved: Vector2 = tip.position
+	# Assert
+	assert_lt(moved.distance_to(first), 40.0,
+			"盒子应随光标平移：第一次=%s 第二次=%s" % [str(first), str(moved)])
+	assert_true(tip.is_visible_in_tree(), "第二次悬停后浮窗仍应在树内可见")
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
 # 内部：开战 + 悬停驱动
 # ═══════════════════════════════════════════════════════════════════════════════
 
@@ -257,8 +325,12 @@ func _hover_hand_card(p_index: int) -> Array:
 	assert_not_null(node, "前置：手牌第 %d 张应有卡节点" % p_index)
 	if node == null:
 		return []
-	_move_to(driver.call(&"point_in_viewport", node,
-			Vector2(node.size.x * 0.5, node.size.y * 0.25)))
+	return _hover_hand_card_at(node, Vector2(node.size.x * 0.5, node.size.y * 0.25))
+
+
+## 悬停手牌某张卡的[b]卡内某一点[/b]（第二次悬停要挪一点，见那条用例的说明）。
+func _hover_hand_card_at(p_card: Control, p_local: Vector2) -> Array:
+	_move_to(driver.call(&"point_in_viewport", p_card, p_local))
 	return _tooltip_lines()
 
 
@@ -301,6 +373,25 @@ func _tooltip_lines() -> Array:
 	if tooltip == null:
 		return []
 	return tooltip.call(&"current_lines") as Array
+
+
+## 浮窗[b]节点本体[/b]（可见性与矩形断言的落点；未装配返回 null）。[br]
+## [br][b]为什么与 [method _tooltip_lines] 同一个来源[/b]：拿行与拿节点必须是同一个
+## 对象——分两处取会写出「A 有内容、B 不可见」这种谁也判不清的断言。
+func _tooltip_node() -> Control:
+	var mount: Variant = _interaction()
+	if mount != null and (mount as Object).has_method(&"get_tooltip"):
+		return (mount as Object).call(&"get_tooltip") as Control
+	return null
+
+
+## 浮窗的宿主（浮窗矩形「落在里面」的那一个矩形——浮窗的父节点）。[br]
+## [br][b]为什么问父节点而不是写死全屏 1920×1080[/b]：浮窗坐标是宿主局部坐标，
+## 宿主由夹具给尺寸（默认 1280×720）；写死一个屏幕尺寸会让断言与坐标口径分家。
+func _tooltip_host(p_tooltip: Control) -> Control:
+	var parent: Node = p_tooltip.get_parent()
+	assert_true(parent is Control, "前置：浮窗的父节点应是 Control（宿主）")
+	return parent as Control
 
 
 ## 手牌第 [param p_index] 张的卡节点。

@@ -51,7 +51,11 @@ var _lines: Array = []
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# [b]左上锚点而不是全屏锚点[/b]：本节点是个自由摆放的盒子（位置交给
+	# [method show_lines]、尺寸自己算），锚在四角上再赋 [code]size[/code] 会触发引擎
+	# 「非对称锚点的尺寸会在 _ready 后被覆写」告警，也让「可用区域」与「盒子尺寸」
+	# 混成同一个量（见 [method box_rect]）。
+	set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 
 
 ## 显示这几行，锚在光标旁。[br]
@@ -88,7 +92,13 @@ func current_lines() -> Array:
 
 ## 浮窗盒子（宿主局部坐标——尺寸按最长一行估算，位置贴着光标并钳进屏幕）。[br]
 ## [br][b]为什么钳边[/b]：光标在屏幕右侧时盒子会伸出去被裁掉一半——
-## 玩家最需要看清的正是靠近边缘那几张手牌。
+## 玩家最需要看清的正是靠近边缘那几张手牌。[br]
+## [br][b]可用区域问的是父级不是自己[/b]：本节点就是一个盒子，[code]size[/code] 是
+## [b]结果[/b]而不是[b]边界[/b]。若拿自己上次的 [code]size[/code] 当可用区域，第二次
+## 调用（真实鼠标每移动一像素都会走一次）就把盒子钳进「上一次的自己」里——实测
+## 悬停第二张卡时光标在屏幕正中，盒子却跳到左上角 (12, 12)（
+## [code]tools/probe_tooltip_rect.gd[/code] 取证）。[code]get_parent_area_size()[/code]
+## 是唯一的正解：它答「我这个父级给我多少地方」，与自己的尺寸无关。
 func box_rect(p_lines: Array, p_cursor: Vector2) -> Rect2:
 	var font_size: int = _font_size()
 	var width: float = MIN_WIDTH
@@ -96,7 +106,7 @@ func box_rect(p_lines: Array, p_cursor: Vector2) -> Rect2:
 		width = maxf(width, float(str(line).length()) * CHAR_WIDTH + PADDING * 2.0)
 	width = minf(width, MAX_WIDTH)
 	var height: float = float(maxi(p_lines.size(), 1)) * LINE_HEIGHT + PADDING * 2.0
-	var area: Vector2 = size if size.x > 0.0 and size.y > 0.0 else _viewport_size()
+	var area: Vector2 = _area_size()
 	var pos: Vector2 = p_cursor + Vector2(CURSOR_OFFSET, CURSOR_OFFSET)
 	pos.x = clampf(pos.x, SCREEN_MARGIN, maxf(SCREEN_MARGIN,
 			area.x - width - SCREEN_MARGIN))
@@ -125,8 +135,19 @@ func _draw() -> void:
 
 ## 屏幕高度（未入树时回退 1080——font_size_responsive 输入）。
 func _font_size() -> int:
-	var screen_height: int = int(_viewport_size().y)
+	var screen_height: int = int(_area_size().y)
 	return UiFont.font_size_responsive(BASE_FONT_SIZE, screen_height)
+
+
+## 可用区域（父级给的摆放空间——未入树时回退 1920×1080）。[br]
+## [br][b]为什么不是视口[/b]：浮窗挂在输入层之下，坐标是宿主局部坐标；宿主若不满屏
+## （测试夹具用 1280×720 的宿主），拿视口尺寸钳边会让盒子钳到宿主之外去。
+## [code]get_parent_area_size()[/code] 答的正是「父级给我多少地方」。
+func _area_size() -> Vector2:
+	var area: Vector2 = get_parent_area_size()
+	if area.x > 0.0 and area.y > 0.0:
+		return area
+	return _viewport_size()
 
 
 ## 视口尺寸（无树时回退 1920×1080）。
