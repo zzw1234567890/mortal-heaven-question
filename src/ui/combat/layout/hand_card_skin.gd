@@ -173,7 +173,8 @@ static func draw_art(p_host: Control, p_card_size: Vector2) -> void:
 		_fill(p_host, poly, CARD_BG)
 		return
 	var region: Rect2 = cover_region(p_card_size, src)
-	p_host.draw_polygon(poly, _solid(poly.size()), _cover_uvs(poly, region, src), art)
+	p_host.draw_polygon(poly, _solid(poly.size()),
+			cover_uvs(poly, p_card_size, region, src), art)
 
 
 ## 卡矩形上 cover 裁切的源区域（纵向按 [constant ART_COVER_BIAS] 偏上）。[br]
@@ -195,15 +196,29 @@ static func cover_region(p_card_size: Vector2, p_src: Vector2) -> Rect2:
 
 ## 多边形各顶点在 [param p_region]（纹理像素）内的归一化 uv。[br]
 ## [br][b]归一化（0~1）而不是纹理像素[/b]——实测依据见文件头注记。[br]
-## [br][b]顶点为什么可以直接当「卡内偏移」用[/b]：[method draw_art] 传入的
-## [param p_poly] 是卡本体多边形（原点在卡左上角），而 cover 窗口恰好铺满卡矩形，
-## 于是「顶点在卡内的比例」就是「顶点在源窗口内的比例」——无须再问卡矩形。
-static func _cover_uvs(p_poly: PackedVector2Array, p_region: Rect2,
-		p_src: Vector2) -> PackedVector2Array:
+## [br][b]⛔ 曾经写错在这里（本轮病根）[/b]：顶点是[b]卡坐标[/b]（卡左上角为原点，
+## 尺度 0~150 / 0~210），而源窗口是[b]纹理像素[/b]（0~1234 / 0~1728）——两者尺度差
+## 一个 [code]fit[/code]。旧式 [code](region.position + p) / src[/code] 把卡坐标当纹理像素加，
+## 于是整张卡只采到源图左上角 [b]150×210 像素[/b]。刚好看的「煞气斩」左上角是暗部
+## （渲染出深色块，像一张画），其余六张左上角都是[b]留白底色[/b]（渲染出一片奶油色）——
+## 这正是「七张只有一张有插画」的真相：图一直都在，采错了地方。[br]
+## [br][b]正确式[/b]：顶点先按卡矩形归一到 0~1（[code]p / 卡尺寸[/code]），再乘源窗口像素
+## 尺寸加窗口原点，最后除源图尺寸。窗口与卡同比例且铺满卡矩形，故这一步就是
+## 「卡内比例 → 窗口内比例 → 源图 uv」。[br]
+## [br][b]纯函数[/b]：绘制与断言读同一份（[code]test_hand_card_skin.gd[/code] 拿它钉
+## 「四角 uv 落在窗口四角」「窗口比例 == 卡比例」）。
+static func cover_uvs(p_poly: PackedVector2Array, p_card_size: Vector2,
+		p_region: Rect2, p_src: Vector2) -> PackedVector2Array:
 	var out: PackedVector2Array = PackedVector2Array()
+	if p_card_size.x <= 0.0 or p_card_size.y <= 0.0:
+		return out
+	if p_src.x <= 0.0 or p_src.y <= 0.0:
+		return out
 	for p: Vector2 in p_poly:
-		out.append(Vector2((p_region.position.x + p.x) / p_src.x,
-				(p_region.position.y + p.y) / p_src.y))
+		var unit: Vector2 = Vector2(p.x / p_card_size.x, p.y / p_card_size.y)
+		out.append(Vector2(
+				(p_region.position.x + unit.x * p_region.size.x) / p_src.x,
+				(p_region.position.y + unit.y * p_region.size.y) / p_src.y))
 	return out
 
 

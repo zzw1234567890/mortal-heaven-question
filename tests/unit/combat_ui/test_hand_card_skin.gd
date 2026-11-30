@@ -246,6 +246,91 @@ func test_cover_region_works_for_square_and_wide_sources() -> void:
 		assert_between(region.size.y, 0.0, src.y, "窗口高不应超出原图: %s" % str(src))
 
 
+## 本轮回归：七张样例卡都必须解析到插画，且 cover 窗口是[b]真 cover[/b]
+## （宽高比 0.95~1.05 —— 与卡同比例）。[br]
+## [br][b]本用例本可以抓住原始 bug 吗——能，但抓的是另一半[/b]：「_art 为 null」这半
+## 是旧的「只查解析」用例已覆盖的病；本轮真正的病是[b]uv 算错尺度[/b]（见下一条
+## [method test_cover_uvs_map_the_card_rect_onto_the_cover_window]），
+## 那条才是「图在但采错地方」的判定内核。
+func test_seven_sample_cards_all_resolve_real_cover_art() -> void:
+	var kinds: Array[StringName] = [
+		&"basic_attack", &"sha_qi_zhan", &"bing_leng_ci", &"pill_hui_chun_dan",
+		&"wan_hun_fan", &"shuang_po_jian_jue", &"artifact_shang_pin_fa_qi",
+	]
+	for kind: StringName in kinds:
+		# 任务书要求的那条：直接问解析器要贴图，必须是真图——不走卡对象，绕开
+		# 「卡没赋值 _art」这类中间环节，防止将来解析链某段断掉却仍显示得过去。
+		var resolved: Texture2D = ArtResolver.texture_for(kind)
+		assert_ne(resolved, null,
+				"CardArtResolver.texture_for(%s) 必须非 null（手牌不能空白）" % str(kind))
+		var card: Control = CardScript.new()
+		card.call("set_card_data", 1, "样例", 1, 3, 1, kind)
+		var art: Texture2D = card.get("_art")
+		assert_ne(art, null, "卡种 %s 应解析出插画（手牌不能空白）" % str(kind))
+		if art != null:
+			var region: Rect2 = SkinScript.cover_region(CARD, art.get_size())
+			var ratio: float = region.size.x / region.size.y
+			assert_between(ratio, 0.95 * (CARD.x / CARD.y), 1.05 * (CARD.x / CARD.y),
+					"卡种 %s 的 cover 窗口应是真 cover（宽高比贴合卡）: %f" % [str(kind), ratio])
+		card.free()
+
+
+## 本轮病根回归：uv 必须把[b]卡坐标[/b]顶点的比例映射到[b]源窗口[/b]的比例。[br]
+## [br][b]旧式（错）[/b]：[code](region.position + p) / src[/code] —— 把卡坐标（0~150/0~210）
+## 当纹理像素加，整张卡只采到源图左上角 150×210 像素。[br]
+## [br][b]判定内核[/b]：cover 窗口与卡同比例且铺满卡矩形，故卡四角应映到窗口四角。
+## 旧式下「卡右下角」算出的 uv 是 [code](30.9+150)/1296 ≈ 0.14[/code]——远不到窗口右沿
+## [code](30.9+1234.3)/1296 ≈ 0.976[/code]，本用例会当场红。[br]
+## [br][b]顺带钉住的第二条[/b]：uv 必须落在 0~1（[code]draw_polygon[/code] 的 uv 语义是
+## 归一化——按纹理像素给会整张糊成边缘像素拉伸，见 [code]tools/probe_uv_space.gd[/code]）。
+func test_cover_uvs_map_the_card_rect_onto_the_cover_window() -> void:
+	var src: Vector2 = ART_SRC
+	var region: Rect2 = SkinScript.cover_region(CARD, src)
+	var poly: PackedVector2Array = SkinScript.card_polygon(CARD)
+	var uvs: PackedVector2Array = SkinScript.cover_uvs(poly, CARD, region, src)
+	assert_eq(uvs.size(), poly.size(), "uv 应与顶点一一对应")
+	# 遍历：每个顶点都由「卡内比例 → 窗口内比例」得出，且都在 0~1
+	var min_u: float = 1.0
+	var min_v: float = 1.0
+	var max_u: float = 0.0
+	var max_v: float = 0.0
+	for i: int in range(poly.size()):
+		var expect: Vector2 = Vector2(
+				(region.position.x + (poly[i].x / CARD.x) * region.size.x) / src.x,
+				(region.position.y + (poly[i].y / CARD.y) * region.size.y) / src.y)
+		assert_almost_eq(uvs[i].x, expect.x, 0.0001, "第 %d 个顶点的 u 应按卡内比例映射" % i)
+		assert_almost_eq(uvs[i].y, expect.y, 0.0001, "第 %d 个顶点的 v 应按卡内比例映射" % i)
+		assert_between(uvs[i].x, 0.0, 1.0, "uv 必须在 0~1（draw_polygon 归一化语义）")
+		assert_between(uvs[i].y, 0.0, 1.0, "uv 必须在 0~1（draw_polygon 归一化语义）")
+		max_u = maxf(max_u, uvs[i].x)
+		max_v = maxf(max_v, uvs[i].y)
+		min_u = minf(min_u, uvs[i].x)
+		min_v = minf(min_v, uvs[i].y)
+	# 反证：顶点必须真的铺到窗口四沿。[br]
+	# [br][b]为什么取 min/max 而不是拿 [code]uvs[0][/code] 当左上角[/b]：圆角多边形的
+	# 首点是 [code](r, 0)[/code]（上边左端，不是左上角），拿它当「卡左上角」会算错
+	# （实测 0.0619 vs 0.0238）。但[b]左沿 / 上沿 / 右沿 / 下沿一定有顶点踩到[/b]——
+	# [code](0, r)[/code] / [code](r, 0)[/code] / [code](w, h-r)[/code] / [code](r, h)[/code]
+	# 都是显式追加的。故 min/max 才是四角的正确口径。[br]
+	# [br][b]旧式（错）会当场红[/b]：整卡只采到源图左上角 150×210 像素，卡右沿算出的 u
+	# 只有 [code](30.9+150)/1296 ≈ 0.14[/code]，远不到窗口右沿 [code]≈0.976[/code]。
+	assert_almost_eq(min_u, region.position.x / src.x, 0.001,
+			"卡左沿应映到窗口左沿")
+	assert_almost_eq(min_v, region.position.y / src.y, 0.001,
+			"卡上沿应映到窗口上沿")
+	assert_almost_eq(max_u, (region.position.x + region.size.x) / src.x, 0.001,
+			"卡右沿应映到窗口右沿（旧式只到 ~0.14）")
+	assert_almost_eq(max_v, (region.position.y + region.size.y) / src.y, 0.001,
+			"卡下沿应映到窗口下沿（旧式只到 ~0.12）")
+
+
+func test_cover_uvs_survives_degenerate_input() -> void:
+	assert_eq(SkinScript.cover_uvs(SkinScript.card_polygon(CARD), Vector2.ZERO,
+			Rect2(), ART_SRC).size(), 0, "卡尺寸不可用时应回空表")
+	assert_eq(SkinScript.cover_uvs(SkinScript.card_polygon(CARD), CARD,
+			Rect2(), Vector2.ZERO).size(), 0, "源尺寸不可用时应回空表")
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # ⑤ 接线：卡把画笔交给皮肤（而不是留着自己画）
 # ═══════════════════════════════════════════════════════════════════════════════
