@@ -99,24 +99,32 @@ func get_card(p_character_id: int) -> Control:
 	return card
 
 
-## 重读全部在场角色的功法 / 法宝计数并写回卡面（装佩 / 卸下之后调用）。[br]
+## 重读全部在场角色的数值与绑定计数并写回卡面（装佩 / 卸下之后调用）。[br]
 ## [br][b]为什么整表刷而不是只刷那一个角色[/b]：层数不多（上限两侧各若干），
 ## 而绑定表是 Autoload——卸下的卡可能落到别的角色身上、叠层数也会变；
 ## 逐个精算「谁变了」不值这个复杂度，漏刷的代价却是玩家看到卡面与绑定不一致。[br]
-## [br][b]取数仍走取数入口[/b]（[code]binding_counts[/code]）——本类不直接读绑定系统，
-## 与建卡时同一条链路（零状态所有权，ADR-0031 §2）。[br]
+## [br][b]数值（HP / ATK）与计数一起下发[/b]：平加成经
+## [code]CombatRosterState.get_atk[/code] 计入结算，而卡面上的那个数字此前只在建卡
+## 时读过一次——装上一件 +3 的法宝后浮窗与伤害都变了、卡面纹丝不动
+## （老板 2026-11-30：「角色卡上显示的生命值 / 攻击力没有跟着变」）。
+## 两样必须同一次下发：分两处各写一遍，将来加一项数值时总有一处忘记跟着改。[br]
+## [br][b]取数仍走取数入口[/b]（[code]hp[/code] / [code]attack[/code] /
+## [code]binding_counts[/code]）——本类不直接读战斗 / 绑定系统，与建卡时同一条链路
+## （零状态所有权，ADR-0031 §2）。[br]
 ## [b]返回[/b]: 刷新的卡数（取数入口不可用时为 0）。
 func refresh_bindings() -> int:
-	if _reader == null or not _reader.has_method(&"binding_counts"):
+	if _reader == null:
 		return 0
 	var refreshed: int = 0
 	for character_id: int in cards.keys():
 		var card: Control = get_card(character_id)
 		if card == null:
 			continue
-		var bindings: Dictionary = _reader.call(&"binding_counts", character_id)
-		card.call(&"set_bindings", int(bindings.get("gongfa", 0)),
-				int(bindings.get("fabao", 0)))
+		_apply_stats(card, character_id)
+		if _reader.has_method(&"binding_counts"):
+			var bindings: Dictionary = _reader.call(&"binding_counts", character_id)
+			card.call(&"set_bindings", int(bindings.get("gongfa", 0)),
+					int(bindings.get("fabao", 0)))
 		_apply_slot_cards(card, character_id)
 		refreshed += 1
 	return refreshed
@@ -161,16 +169,7 @@ func _spawn(p_character_id: int, p_is_front: bool, p_container: Control) -> Cont
 	card.size = card.custom_minimum_size
 	cards[p_character_id] = card
 	card.call(&"set_front_row", p_is_front)
-	# 初始快照：HP 优先读战斗系统（开战已种子），读不到再回退模板/条目 max_hp，
-	# 避免首帧「0/0 等刷新」的闪烁。
-	var hp: Dictionary = _reader.call(&"hp", p_character_id)
-	var current: int = int(hp.get("current", 0))
-	var max_hp: int = int(hp.get("max", 0))
-	if max_hp <= 0:
-		max_hp = int(_reader.call(&"base_hp", p_character_id))
-		current = maxi(current, max_hp)
-	card.call(&"apply_atk", int(_reader.call(&"attack", p_character_id)))
-	card.call(&"apply_hp", current, max_hp)
+	_apply_stats(card, p_character_id)
 	# 显示名：敌方此前只有头像，玩家分不清同色敌人谁是谁——名与 HP 条绑在一张卡上，
 	# 玩家才能读懂「这条血是谁的」。解析口径由取数入口转发（播报与卡面同源）；
 	# 取数入口是旧版（无 display_name）时静默跳过——名牌留空，血量照常显示。
@@ -191,6 +190,38 @@ func _spawn(p_character_id: int, p_is_front: bool, p_container: Control) -> Cont
 	_apply_slot_cards(card, p_character_id)
 	_register(p_character_id)
 	return card
+
+
+## 把 HP / ATK 现读到的那两个数写到卡上（建卡与装佩刷新共用这一处）。[br]
+## [br][b]为什么与建卡同一段[/b]：建卡那次也要「HP 优先读战斗系统，读不到再回退
+## 模板 / 条目 max_hp」——刷新的取数口径若另写一遍，装上法宝后卡面走的会是另一套
+## （少了回退或多了臆造），两条路的数字迟早分叉。[br]
+## [br][b]值没变就不写[/b]：卡上的 [code]apply_hp[/code] 每次都 kill 重建 HP 过渡
+## Tween（批量伤害免抖条款）——装一件与血量无关的法宝不该让正在跑的血条动画
+## 从头来一遍。数值未变时一个字都不动，视觉完全静止。[br]
+## [br][b]取数入口缺席时静默跳过[/b]（旧桩只有名册方法）：卡保持建卡时的初值，
+## 不抛错、不写 0。
+func _apply_stats(p_card: Control, p_character_id: int) -> void:
+	if _reader == null:
+		return
+	if _reader.has_method(&"attack"):
+		var atk: int = int(_reader.call(&"attack", p_character_id))
+		if int(p_card.get(&"atk_value")) != atk:
+			p_card.call(&"apply_atk", atk)
+	if not _reader.has_method(&"hp"):
+		return
+	# HP 优先读战斗系统（开战已种子），读不到再回退模板 / 条目 max_hp，
+	# 避免首帧「0/0 等刷新」的闪烁。
+	var hp: Dictionary = _reader.call(&"hp", p_character_id)
+	var current: int = int(hp.get("current", 0))
+	var max_hp: int = int(hp.get("max", 0))
+	if max_hp <= 0 and _reader.has_method(&"base_hp"):
+		max_hp = int(_reader.call(&"base_hp", p_character_id))
+		current = maxi(current, max_hp)
+	if int(p_card.get(&"current_hp")) == current \
+			and int(p_card.get(&"max_hp")) == max_hp:
+		return
+	p_card.call(&"apply_hp", current, max_hp)
 
 
 ## 把「每一格装的是哪张卡」写到卡上（卡面据此为每格画各自的插画）。[br]

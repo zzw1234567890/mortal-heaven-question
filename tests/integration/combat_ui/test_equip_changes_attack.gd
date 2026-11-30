@@ -205,3 +205,83 @@ func test_unequipped_displayed_bonus_is_zero() -> void:
 	# Assert
 	assert_eq(int(shown.get("atk", 0)), 0, "未装备 → 显示加成为 0")
 	assert_eq(int(shown.get("def", 0)), 0, "未装备 → 显示防御加成为 0")
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# ④ 角色卡[b]卡面上那个数字[/b]也跟着变（老板 2026-11-30 报的那一条）
+# ═══════════════════════════════════════════════════════════════════════════════
+
+## 角色卡节点上现读的攻击力（卡面数值的落点——[code]atk_value[/code] 是渲染快照）。
+func _card_atk(p_character_id: int) -> int:
+	var card: Control = _stage().call(&"get_card", p_character_id) as Control
+	assert_not_null(card, "前置：角色 %d 应有卡" % p_character_id)
+	if card == null:
+		return -1
+	return int(card.get(&"atk_value"))
+
+
+func test_character_card_attack_follows_equip_and_unequip() -> void:
+	## 装上之后[b]卡面上读到的[/b]攻击值 = 基础 + 加成；卸下之后回基础。[br]
+	## [br][b]这条是本轮那个真缺陷的回归[/b]：卡面的 [code]atk_value[/code] 此前只在
+	## 建卡那一刻经取数入口写过一次，而 [code]CombatActorReader.attack[/code] 那时读的是
+	## 敌方条目 / 模板 [code]base_attack[/code]——完全绕开
+	## [code]CombatRosterState.get_atk[/code] 这条全库唯一的结算入口。症状正是老板报的：
+	## 浮窗对、打出来的伤害也对，[b]唯独卡面纹丝不动[/b]（他装上一件 +3 的法宝，
+	## 卡上还是原来的数）。[br]
+	## [br][b]为什么断言卡节点而不是再读一次状态表[/b]：[code]test_equip_raises_attack_by_the_card_bonus[/code]
+	## 已经钉住了状态表；这条要钉的是[b]那一路取数有没有走到卡上[/b]——再读状态表
+	## 等于把同一件事断言两遍，卡面不刷也照样绿。[br]
+	## [br][b]为什么卸下要连着断[/b]：只钉「装上会变」时，一个把加成累加进卡面快照的
+	## 实现（而不是每次现读）也能通过——而那种实现在卸下后会留下一个鬼数字。
+	# Arrange
+	await _open_battle_with_artifact()
+	var ally_id: int = int(char_ids[0])
+	var before: int = _base_atk(ally_id)
+	assert_eq(_card_atk(ally_id), before, "前置：卡面应显示基础攻击")
+	# Act——装上
+	_drag(_artifact_point(), _card_point(ally_id))
+	# Assert
+	assert_eq(_card_atk(ally_id), before + ARTIFACT_BONUS,
+			"装上后卡面攻击应为基础 + %d" % ARTIFACT_BONUS)
+	# Act——卸下
+	_drag(_slot_point(ally_id, SLOT_FABAO, 0), _hand_drop_point())
+	# Assert
+	assert_eq(_card_atk(ally_id), before, "卸下后卡面攻击应回基础值")
+
+
+func test_character_card_attack_matches_combat_reading() -> void:
+	## 卡面上的那个数与战斗真正会用的那个数[b]逐位相同[/b]——两张皮是本轮的病根。[br]
+	## [br][b]为什么不硬写期望值[/b]：基础 ATK 来自卡牌模板（境界 / 难度都可能改它），
+	## 写死一个数字会让用例在别处调平衡时红掉。本用例要钉的是「两处一致」。
+	# Arrange
+	await _open_battle_with_artifact()
+	var ally_id: int = int(char_ids[0])
+	# Act
+	_drag(_artifact_point(), _card_point(ally_id))
+	# Assert
+	assert_eq(int(BindingManager.count_bound_slots(ally_id, SLOT_FABAO)), 1,
+			"前置：法宝应装到该角色身上")
+	assert_eq(_card_atk(ally_id), _base_atk(ally_id),
+			"卡面攻击应与战斗状态表读到的逐位一致")
+
+
+func test_equipping_does_not_move_the_hp_row() -> void:
+	## 装一件与血量无关的法宝[b]不该动卡面上的血量[/b]——装 / 卸只该改变动的那几项。[br]
+	## [br][b]为什么这条值得单列[/b]：刷新走的是「重下发一次该角色卡的数据」，
+	## 若实现成「无条件全量重写」，血量那一栏会被重新 [code]apply_hp[/code] 一遍
+	## ——卡上的 [code]apply_hp[/code] 每次都 kill 重建 HP 过渡 Tween，
+	## 正在跑的血条动画会从头再来一遍（装装备时的血条抽搐）。
+	# Arrange
+	await _open_battle_with_artifact()
+	var ally_id: int = int(char_ids[0])
+	var card: Control = _stage().call(&"get_card", ally_id) as Control
+	assert_not_null(card, "前置：该角色应有卡")
+	if card == null:
+		return
+	var hp_before: Vector2i = Vector2i(int(card.get(&"current_hp")),
+			int(card.get(&"max_hp")))
+	# Act
+	_drag(_artifact_point(), _card_point(ally_id))
+	# Assert
+	assert_eq(Vector2i(int(card.get(&"current_hp")), int(card.get(&"max_hp"))),
+			hp_before, "装一件法宝不该改变卡面血量")

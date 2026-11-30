@@ -212,8 +212,22 @@ func hp(character_id: int) -> Dictionary:
 	return result if result is Dictionary else {"current": 0, "max": 0}
 
 
-## ATK——敌方条目（EnemyBattleState.attack）优先，其次卡牌模板 base_attack。
+## ATK——[b]战斗状态表的现读值优先[/b]，其次敌方条目，最后卡牌模板。[br]
+## [br][b]为什么状态表优先[/b]：[method CombatRosterState.get_atk] 是全库读攻击力的
+## 唯一结算入口（基础 + 已装备功法 / 法宝的平加成 + 战斗内增益 − 降攻 debuff），
+## 悬停浮窗与出牌伤害都经它。卡面若继续读「敌方条目 / 模板 base_attack」，
+## 装上一件 +3 的法宝后卡面数字不变、打出来的伤害却变了——两张皮正是本节要消灭的
+## 形态（老板 2026-11-30：「角色卡上显示的生命值 / 攻击力没有跟着变」）。[br]
+## [br][b]状态表缺席时退回旧路径[/b]（纯 UI 用例、战斗系统未注入、角色未种子）：
+## [code]known=false[/code] 的角色 [method CombatRosterState.get_atk] 恒返回 0，
+## 直接信它会把「读不到」写成「攻击 0」，故先问 [code]is_known[/code]。[br]
+## [br][b]不缓存[/b]（ADR-0031 §2 零状态所有权）：每次现读，卸下当帧即回基础值。
 func attack(character_id: int) -> int:
+	var roster: RefCounted = _roster_state()
+	if roster != null and roster.has_method(&"is_known") \
+			and roster.has_method(&"get_atk") \
+			and bool(roster.call(&"is_known", character_id)):
+		return int(roster.call(&"get_atk", character_id))
 	var enemy: Variant = _find_enemy_entry(character_id)
 	if enemy != null:
 		var raw: Variant = _entry_raw(enemy, "attack")
@@ -225,6 +239,19 @@ func attack(character_id: int) -> int:
 		if base != null:
 			return int(base)
 	return 0
+
+
+## 战斗状态表（[code]CombatRosterState[/code]）——战斗系统不提供该口时返回 null。[br]
+## [br][b]为什么走方法探测而不是类型判断[/b]：取数入口的依赖是「战斗系统」这一形状
+## （生产是 [code]CombatSystem[/code]，测试是几个方法的桩），本类不认识具体类型——
+## 与 [method hp] 对 [code]get_character_hp[/code] 的探测同一条口径。
+func _roster_state() -> RefCounted:
+	if _combat == null or not _combat.has_method(&"get_roster_state"):
+		return null
+	var roster: Variant = _combat.call(&"get_roster_state")
+	if roster == null or not (roster is Object):
+		return null
+	return roster as RefCounted
 
 
 ## 基础 HP 回退——敌方条目的 max_hp，其次卡牌模板 base_hp，最后 0（= 未知）。
