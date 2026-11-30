@@ -54,6 +54,20 @@ const CATEGORY_LABELS: Dictionary = {
 	EvaluatorScript.EffectCategory.FORMATION_ATTUNE: "阵法契合",
 }
 
+## 数值单位是[b]百分比[/b]的类别（值后面要缀 [code]%[/code]）。[br]
+## [br][b]为什么要有这张表[/b]：评估器把 [code]effect_value[/code] 的语义按类别分家——
+## 减伤是百分比整数（[code]15[/code] = 15%），而伤害 / 治疗加成是绝对点数
+## （[code]3[/code] = 3 点）。同一个数字「15」不加单位就会被读成 15 [b]点[/b]，
+## 而它实际是 15%（老板 2026-11-30：「减伤显示成「减伤 15」会被读成 15 点」）。[br]
+## [br][b]只收百分比减伤这一类[/b]：伤害倍率虽然也是百分比整数，但它在效果行里走
+## [method _multiplier_text]（「造成 1.5 倍伤害」）——那是另一条措辞，不在本表口径内；
+## 控制强度 / 抽牌张数这类是无量纲的整数，缀上 [code]%[/code] 反而是新的假信息。[br]
+## [br][b]表与评估器同源[/b]：取自 [code]CardEffectEvaluator[/code] 的类别枚举，
+## 不裸写整数——将来新增百分比类别时，改这里一处即可。
+const PERCENT_CATEGORIES: Array[int] = [
+	EvaluatorScript.EffectCategory.DAMAGE_REDUCE,
+]
+
 ## 技能 / 描述兜底（模板描述为空时不硬塞一句假话）。
 const NO_DESCRIPTION: String = ""
 
@@ -207,7 +221,10 @@ static func bonus_line_of(p_bonus: Dictionary) -> String:
 	return "来自功法 / 法宝：%s" % " · ".join(parts)
 
 
-## 非平加成那一行（「其它效果：治疗 4 · 减伤 15」）；没有时返回空串。[br]
+## 非平加成那一行（「其它效果：治疗 4 · 减伤 15%」）；没有时返回空串。[br]
+## [br][b]百分比类别缀 [code]%[/code][/b]：评估器把 [code]effect_value[/code] 的语义
+## 按类别分家，同一个 [code]15[/code] 在减伤里是 15%、在治疗加成里是 15 点——
+## 不加单位玩家会照「点」去读（见 [constant PERCENT_CATEGORIES]）。[br]
 ## [br][b]类别名查不到时回退类别号[/b]：将来新增类别时玩家会读到一个数字，
 ## 但不会静默吞掉一条已经生效的效果（同 [code]combat_bag_rules._stat_text[/code]）。
 static func extra_line_of(p_bonus: Dictionary) -> String:
@@ -220,10 +237,22 @@ static func extra_line_of(p_bonus: Dictionary) -> String:
 		var amount: int = int((extra as Dictionary)[key])
 		if amount == 0:
 			continue
-		parts.append("%s %d" % [_category_label(category), amount])
+		parts.append("%s %s" % [_category_label(category),
+				amount_text(category, amount)])
 	if parts.is_empty():
 		return ""
 	return "其它效果：%s" % " · ".join(parts)
+
+
+## 数值 + 单位（百分比类别缀 [code]%[/code]，其余原样）。[br]
+## [br][b]为什么单位判定收在这里[/b]：浮窗的三处（效果行 / 其它效果行 / 槽位行）
+## 都写同一批类别，各写一遍单位必然有一处漏掉——而「少一个 %」不会报错，
+## 只会让玩家按错的数量级做决策。[br]
+## [br][b]返回含数值本身[/b]：调用方直接拼字符串，不必自己 [code]str()[/code]
+## （避免出现「15」与「15%」两种写法混在同一行里）。
+static func amount_text(p_category: int, p_amount: int) -> String:
+	return ("%d%%" % p_amount) if PERCENT_CATEGORIES.has(p_category) \
+			else str(p_amount)
 
 
 ## 类别中文名（未登记回退成 [code]类别 N[/code]——不吞掉已生效的效果）。
