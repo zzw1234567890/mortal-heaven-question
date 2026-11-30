@@ -226,5 +226,8 @@ static func draw_side_icons(p_host: Control, left_side: bool) -> void:
 		if i < count:
 			p_host.draw_texture_rect_region(atlas, slot, icon_region)
 		else:
-			p_host.draw_rect(slot, Style.EMPTY_SLOT_COLOR, false, 1.0)
+			# 空槽分两种：还在本境界上限内的画虚边（可装），超出的置灰（不可用）—— 老板 2026-11-30
+			# 「改成展示 3 个栏位，不可用的栏位置灰」。
+			var usable: bool = i < int(p_host.get(&"gongfa_limit" if left_side else &"fabao_limit"))
+			p_host.draw_rect(slot, Style.EMPTY_SLOT_COLOR if usable else Style.LOCKED_SLOT_COLOR, false, 1.0)
 

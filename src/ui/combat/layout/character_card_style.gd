@@ -77,9 +77,11 @@ const NAME_PLATE_COLOR: Color = Color(0.05, 0.05, 0.08, 0.55)
 ## 空槽描边（L2 侧栏在 0 件时仍要露出「功法 / 法宝栏」——老板 2026-11-28 反馈
 ## 「角色卡还有法宝栏和功法栏，怎么没看到」：只有计数 > 0 才画，看着就像没有这两栏）。
 const EMPTY_SLOT_COLOR: Color = Color(0.42, 0.46, 0.55, 0.55)
+## 超出本境界绑定位上限的槽位（炼气只有 1 个功法位，后两格就画成这个颜色）。
+const LOCKED_SLOT_COLOR: Color = Color(0.22, 0.23, 0.26, 0.45)
 
 ## 侧栏最少画几格（计数为 0 时画空槽，让玩家知道这两栏存在）。
-const SIDE_MIN_SLOTS: int = 2
+const SIDE_MIN_SLOTS: int = 3
 ## 已行动遮罩色（story 003 AC-2——GDD「已行动角色：灰色遮罩」）。
 const ACTED_OVERLAY_COLOR: Color = Color(0.5, 0.5, 0.52, 0.5)
 

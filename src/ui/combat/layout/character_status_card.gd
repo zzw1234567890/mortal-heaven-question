@@ -43,6 +43,9 @@ var atk_value: int = 0
 ## 功法/法宝图标显示数（L2——绑定数据经 [method set_bindings] 从
 ## BindingManager 零分配查询结果写入）。
 var gongfa_count: int = 0
+## 本境界的功法/法宝位上限（超出部分在卡面置灰；默认 3 = 化神档）。
+var gongfa_limit: int = 3
+var fabao_limit: int = 3
 var fabao_count: int = 0
 ## buff/debuff 计数快照（L4——各占位图标，实际图标集归 interaction/美术）。
 var buff_count: int = 0
