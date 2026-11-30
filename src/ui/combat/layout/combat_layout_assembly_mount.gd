@@ -30,6 +30,14 @@ var _play_controller: RefCounted = null
 ## 装配台实例（[method build] 创建）。[b]类型为 Variant[/b]：新脚本的全局 class_name
 ## 依赖导入缓存，鸭子类型调用可避免「首次导入前解析失败」的次序问题。
 var stage: Variant = null
+## 注入时留存的战斗系统 / 卡牌系统引用。[br]
+## [br][b]为什么这里再存一份[/b]：装配台是个 [code]Node[/code]，它的这两个依赖是
+## [code]private[/code] 的；而「悬停浮窗该读哪场战斗」必须与「角色卡读的是哪场」
+## 是[b]同一个实例[/b]——测试里战斗系统常是独立 new 出来的（不是 Autoload），
+## 靠 [code]_autoload(&"CombatSystem")[/code] 会读到另一个（HP 全 0、加成读不出来）。[br]
+## [b]不是游戏状态副本[/b]：只是同一个 Node 的引用转发（零状态所有权，ADR-0031 §2）。
+var combat_ref: Node = null
+var card_system_ref: Node = null
 
 
 ## 构造——传入宿主布局根。
@@ -55,9 +63,22 @@ func setup(p_combat: Node, p_deployment: Node, p_card_system: Node = null,
 		p_binding_manager: Node = null, p_coordinator: Variant = null) -> void:
 	if stage == null:
 		return
+	# 留存转发用（见 [member combat_ref] 的取舍注记——浮窗要与角色卡读同一场战斗）。
+	combat_ref = p_combat
+	card_system_ref = p_card_system
 	stage.call(&"setup", p_combat, p_deployment, p_card_system, p_binding_manager)
 	if p_coordinator != null:
 		stage.call(&"bind_coordinator", p_coordinator)
+
+
+## 本场战斗系统（未注入为 null）——悬停浮窗 / 取数层的依赖来源。
+func combat_system() -> Node:
+	return combat_ref
+
+
+## 卡牌系统（未注入为 null）。
+func card_system() -> Node:
+	return card_system_ref
 
 
 ## 按开战名册构建战场角色卡（开战入口调用）。[br]

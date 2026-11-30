@@ -117,6 +117,55 @@ func binding_counts(p_character_id: int) -> Dictionary:
 	return counts
 
 
+## 角色卡 L2 侧栏[b]每一格是哪张卡[/b]——[code]{"gongfa": [card_kind...],
+## "fabao": [card_kind...]}[/code]。[br]
+## [br][b]为什么按槽序吐卡种 ID[/b]：卡面要为每一格画[b]它自己那张卡[/b]的插画
+## （老板 2026-11-30：「不要用同一个占位图片」）——同一个图标画满三格等于没说
+## 装了什么。卡种 ID 是美术键（[code]artifact_ji_chu_fa_qi[/code] 这类），
+## 卡实例 ID 每张都不同、当不了键。[br]
+## [br][b]排序与去重口径[/b]：按 [code]slot_index[/code] 升序（同槽序则按绑定 ID，
+## 保证确定性）；同名叠层只占一格（[code]stack_count > 1[/code] 的那条就是那一格），
+## 与 [code]count_bound_slots[/code] 的计数口径一致——一边算 1 格、一边吐 2 个 ID
+## 会让卡面画溢出。[br]
+## [br][b]信息不足不猜[/b]：绑定系统不可用 / 无绑定时两条都是空数组，
+## 卡面画空槽（同 [method binding_counts] 的降级口径）。
+func binding_slot_cards(p_character_id: int) -> Dictionary:
+	var cards: Dictionary = {"gongfa": [], "fabao": []}
+	var mgr: Node = _binding_manager()
+	if mgr == null or not mgr.has_method(&"get_binding_ids_by_character") \
+			or not mgr.has_method(&"get_binding"):
+		return cards
+	for slot_key: Array in [["gongfa", 0], ["fabao", 1]]:
+		cards[slot_key[0]] = _slot_kinds(mgr, p_character_id, int(slot_key[1]))
+	return cards
+
+
+## 某一类绑定位上的卡种 ID（按槽序）——[method binding_slot_cards] 的单侧实现。
+func _slot_kinds(p_mgr: Node, p_character_id: int, p_slot_type: int) -> Array:
+	var entries: Array = []
+	var seen: Array = []
+	for raw_id: Variant in p_mgr.call(&"get_binding_ids_by_character", p_character_id):
+		var record: Variant = p_mgr.call(&"get_binding", int(raw_id))
+		if record == null or not (record is Object):
+			continue
+		if int((record as Object).get(&"slot_type")) != p_slot_type:
+			continue
+		var kind: StringName = StringName(str((record as Object).get(&"card_template_id")))
+		if kind == &"" or seen.has(kind):
+			continue  # 同名叠层只占一格；空模板 ID 无从找图，不该占位。
+		seen.append(kind)
+		entries.append({"index": int((record as Object).get(&"slot_index")),
+				"id": int(raw_id), "kind": kind})
+	entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a["index"]) != int(b["index"]):
+			return int(a["index"]) < int(b["index"])
+		return int(a["id"]) < int(b["id"]))
+	var kinds: Array = []
+	for entry: Dictionary in entries:
+		kinds.append(entry["kind"])
+	return kinds
+
+
 ## Autoload [code]BindingManager[/code]（无 SceneTree 的纯单元测试里返回 null）。
 ## 敌方运行时 ID → 敌方模板 ID（[code]yao_shou[/code]/[code]mo_xiu[/code] 这类）。
 ## [br][code]character_id = 100000 + roster_idx * 10000[/code]（见 [code]ai_roster_factory[/code]），

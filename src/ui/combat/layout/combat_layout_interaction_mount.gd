@@ -17,6 +17,12 @@ const InputLayerScript: GDScript = preload(
 ## 提示条（拒绝文案的显示端）。
 const ToastScript: GDScript = preload(
 		"res://src/ui/combat/interaction/combat_hint_toast.gd")
+## 悬停浮窗（手牌 / 角色卡 / 槽位格共用——纯绘制，内容由取数层拼行）。
+const TooltipScript: GDScript = preload(
+		"res://src/ui/combat/interaction/combat_hover_tooltip.gd")
+## 悬停取数层（命中结果 → 浮窗行；卡牌模板 / 战斗状态表 / 绑定表三件依赖收在它里面）。
+const HoverInfoScript: GDScript = preload(
+		"res://src/ui/combat/interaction/combat_hover_info.gd")
 
 ## 宿主布局根（两个节点挂在这里）。
 var _layout: Control = null
@@ -26,6 +32,10 @@ var _assembly: RefCounted = null
 var input_layer: Variant = null
 ## 提示条实例。
 var toast: Variant = null
+## 悬停浮窗实例。
+var tooltip: Variant = null
+## 悬停取数层实例（内容拼行——与浮窗一起建）。
+var hover_info: RefCounted = null
 
 
 ## 构造——传入宿主布局根与装配模块。
@@ -48,7 +58,44 @@ func build() -> void:
 	_layout.add_child(input_layer)
 	_place_in_tree()
 	input_layer.call(&"setup", self, Callable(toast, &"show_message"))
+	_build_tooltip()
 	_connect_selection()
+
+
+## 建悬停浮窗与其取数层并接上输入层。[br]
+## [br][b]次序：紧贴输入层之后[/b]——浮窗要画在手势层之上（否则鼠标停在手牌上时，
+## 浮窗的第一行会被输入层的绘制顺序压在下面），但[b]仍要在覆盖层之前[/b]
+## （备战 / 结算 / 行囊打开时浮窗不该盖在面板上）。[br]
+## [br][b]依赖取自装配台而不是 Autoload[/b]（[method _assembly] 留存的引用）：
+## 浮窗读的必须是本场战斗那一个实例——测试与特殊开战路径下战斗系统常是独立
+## [code]new[/code] 出来的，查 Autoload 会读到另一个（症状是浮窗上生命与加成全是 0）。
+## 装配台缺失时退回 Autoload（生产路径两者同源）。
+func _build_tooltip() -> void:
+	tooltip = TooltipScript.new()
+	tooltip.name = "CombatHoverTooltip"
+	_layout.add_child(tooltip)
+	_layout.move_child(tooltip, input_layer.get_index() + 1)
+	hover_info = HoverInfoScript.new()
+	hover_info.call(&"setup", self, _combat_source(), _card_system_source())
+	input_layer.call(&"set_tooltip", tooltip, hover_info)
+
+
+## 本场战斗系统（装配台留存的引用优先——见 [method _build_tooltip] 的取舍）。
+func _combat_source() -> Node:
+	if _assembly != null and (_assembly as Object).has_method(&"combat_system"):
+		var combat: Variant = (_assembly as Object).call(&"combat_system")
+		if combat != null:
+			return combat as Node
+	return _autoload(&"CombatSystem")
+
+
+## 卡牌系统（同上）。
+func _card_system_source() -> Node:
+	if _assembly != null and (_assembly as Object).has_method(&"card_system"):
+		var cards: Variant = (_assembly as Object).call(&"card_system")
+		if cards != null:
+			return cards as Node
+	return _autoload(&"CardSystem")
 
 ## 设置减少动态（提示条淡出改瞬时）。
 func set_reduce_motion(p_reduce_motion: bool) -> void:
@@ -70,6 +117,24 @@ func get_input_layer() -> Variant:
 ## 提示条实例（未装配为 null）。
 func get_toast() -> Variant:
 	return toast
+
+
+## 悬停浮窗实例（测试与截图取证直接读它的 [code]current_lines()[/code]；未装配为 null）。
+func get_tooltip() -> Variant:
+	return tooltip
+
+
+## 悬停取数层实例（命中结果 → 行；测试可直接喂一个命中字典断言那几行字）。
+func get_hover_info() -> RefCounted:
+	return hover_info
+
+
+## Autoload 动态查找（与输入层同口径——装配点漏接依赖只降级不报错）。
+func _autoload(p_node_name: StringName) -> Node:
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	if tree == null or tree.root == null:
+		return null
+	return tree.root.get_node_or_null(NodePath(String(p_node_name)))
 
 
 ## 隐藏提示（取消选中 / 场景退场）。

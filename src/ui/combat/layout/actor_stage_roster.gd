@@ -117,6 +117,7 @@ func refresh_bindings() -> int:
 		var bindings: Dictionary = _reader.call(&"binding_counts", character_id)
 		card.call(&"set_bindings", int(bindings.get("gongfa", 0)),
 				int(bindings.get("fabao", 0)))
+		_apply_slot_cards(card, character_id)
 		refreshed += 1
 	return refreshed
 
@@ -187,8 +188,27 @@ func _spawn(p_character_id: int, p_is_front: bool, p_container: Control) -> Cont
 		var bindings: Dictionary = _reader.call(&"binding_counts", p_character_id)
 		card.call(&"set_bindings", int(bindings.get("gongfa", 0)),
 				int(bindings.get("fabao", 0)))
+	_apply_slot_cards(card, p_character_id)
 	_register(p_character_id)
 	return card
+
+
+## 把「每一格装的是哪张卡」写到卡上（卡面据此为每格画各自的插画）。[br]
+## [br][b]取数走取数入口[/b]（[code]binding_slot_cards[/code]）——本类不直接读
+## 绑定系统（零状态所有权，ADR-0031 §2），与计数是同一条链路。[br]
+## [br][b]取数入口不提供时的降级[/b]：什么都不写，卡面的卡种数组保持空 ——
+## 画笔退回占位图标（[code]画不出是哪张 ≠ 那一格是空的[/code]：计数照旧来自
+## [method refresh_bindings]，槽位个数不受影响）。[br]
+## [br][b]为什么建卡与刷新共用本方法[/b]：卡种数组与计数必须同一次下发——
+## 分两处各写一遍，将来加一格槽位时总有一处忘记跟着改（症状是「装了却不显示图」）。
+func _apply_slot_cards(p_card: Control, p_character_id: int) -> void:
+	if _reader == null or not _reader.has_method(&"binding_slot_cards"):
+		return
+	var slot_cards: Variant = _reader.call(&"binding_slot_cards", p_character_id)
+	if not (slot_cards is Dictionary):
+		return
+	var map: Dictionary = slot_cards
+	p_card.call(&"set_binding_cards", map.get("gongfa", []), map.get("fabao", []))
 
 
 ## 注册到反馈编排器（编排器未注入时静默跳过——建卡仍可独立测试）。

@@ -30,6 +30,8 @@ const ENEMY_ID_STRIDE: int = SeedingScript.ENEMY_ID_STRIDE
 
 ## 属性增益存储（战斗内直用法宝）。
 const BonusScript := preload("res://src/feature/combat/combat_stat_bonus.gd")
+## 已装备功法 / 法宝的平加成汇总（本轮：装上去要真的加在面板上）。
+const BonusSummaryScript := preload("res://src/feature/binding/binding_bonus_summary.gd")
 ## Debuff 管理器——降攻/降防 debuff 状态管理。
 const DebuffScript := preload("res://src/feature/combat/combat_debuff_manager.gd")
 
@@ -132,18 +134,25 @@ func read_hp(character_id: int) -> Dictionary:
 
 
 ## 攻击力读取——出牌伤害倍率的取数入口（[code]ATK × 倍率[/code] 的 ATK）。[br]
-## 已叠加战斗内法宝增益（[method apply_bonus]），再受降攻 debuff 修正。[br]
-## 未知角色返回 0（不臆造伤害）——[b]增益也一并不可见[/b]：[method apply_bonus] 对未知
-## 角色根本不记，故这里读到的必然是 0。[br]
-## [b]叠加顺序[/b]：先加增益再减 debuff（[code]max(基础 + 增益 − 降攻, 0)[/code]）——
-## 降攻是对「当前攻击力」的削减，若先减后加，一个降 5 攻的 debuff 会被后加的增益
-## 悄悄抵消掉一部分，与 [code]CombatDebuffManager[/code] 文档写的
-## 「ATK 受降攻 debuff 调整后，再算防御减免」同一方向。
+## [br][b]叠加顺序[/b]：基础 → 已装备功法 / 法宝的平加成 → 战斗内增益
+## （[method apply_bonus]）→ 再受降攻 debuff 修正。[br]
+##   · [b]装备加成走 [BindingBonusSummary][/b]（本轮）——绑定表里装着什么就加什么，
+##     与角色卡上「来自功法法宝的加成」显示的是[b]同一次汇总[/b]（各算一遍就会
+##     出现面板 +3、打出来没加）；[br]
+##   · [b]先加后减[/b]（[code]max(基础 + 装备 + 增益 − 降攻, 0)[/code]）——降攻是对
+##     「当前攻击力」的削减，若先减后加，一个降 5 攻的 debuff 会被后加的增益
+##     悄悄抵消掉一部分，与 [code]CombatDebuffManager[/code] 文档写的
+##     「ATK 受降攻 debuff 调整后，再算防御减免」同一方向。[br]
+## [br]未知角色返回 0（不臆造伤害）——[b]两层加成也一并不可见[/b]：装备加成的来源
+## 是绑定表（该角色本就没有绑定），[method apply_bonus] 对未知角色也根本不记。[br]
+## [br][b]卸下当帧即回基础值[/b]：本方法每次现读绑定表，不缓存任何数值——
+## 拖回手牌区那一下之后，下一次读到的就是基础值。
 func get_atk(character_id: int) -> int:
 	var state: Dictionary = _states.get(character_id, {})
 	if state.is_empty():
 		return 0
 	var with_bonus: int = int(state.get("atk", 0)) \
+			+ _read_equipped(character_id, "atk") \
 			+ _read_bonus(character_id, BonusScript.STAT_ATK)
 	if _debuff != null:
 		return int(_debuff.call(&"get_atk_with_debuff", character_id, with_bonus))
@@ -157,10 +166,37 @@ func get_defense(character_id: int) -> int:
 	if state.is_empty():
 		return 0
 	var with_bonus: int = int(state.get("defense", 0)) \
+			+ _read_equipped(character_id, "def") \
 			+ _read_bonus(character_id, BonusScript.STAT_DEF)
 	if _debuff != null:
 		return int(_debuff.call(&"get_def_with_debuff", character_id, with_bonus))
 	return with_bonus
+
+
+## 已装备功法 / 法宝带来的加成汇总（本轮）——[code]{atk, def, extra}[/code]。[br]
+## [br][b]给谁用[/b]：读数值处（[method get_atk] / [method get_defense]）取
+## [code]atk[/code] / [code]def[/code]；角色卡悬停浮窗取同一份做「来自功法法宝的加成」
+## 分项——[b]两处共用本方法[/b]，卡面数字与打出来的数字才不会分叉。[br]
+## [b]绑定表不可用 / 无绑定时为零值[/b]（信息不足不猜，同
+## [code]combat_attack_coverage.gd[/code] 的口径），故调用方不必自己判空。[br]
+## [br][b]不缓存[/b]（ADR-0031 §2 零状态所有权）：装佩 / 卸下当帧就能读到新值。
+func get_equipped_bonus(character_id: int) -> Dictionary:
+	if character_id < 0:
+		return {"atk": 0, "def": 0, "extra": {}}
+	return BonusSummaryScript.new(_get_binding_manager()).summarize(character_id)
+
+
+## 读已装备加成中的某一项（[code]atk[/code] / [code]def[/code]）——读数值处的窄口子。
+func _read_equipped(character_id: int, p_key: String) -> int:
+	return int(get_equipped_bonus(character_id).get(p_key, 0))
+
+
+## BindingManager（Autoload）——缺失时返回 null（汇总层按零值处理，不抛错）。
+func _get_binding_manager() -> Node:
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	if tree == null or tree.root == null:
+		return null
+	return tree.root.get_node_or_null(^"BindingManager")
 
 
 ## 施加属性增益（战斗内直用法宝）——见 [code]combat_stat_bonus.gd[/code] 的取舍注记。[br]

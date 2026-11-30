@@ -11,6 +11,8 @@ extends RefCounted
 
 ## 共享图集与纯函数模块（story 001/002 唯一落地处——禁止内联）。
 const Icons := preload("res://src/ui/combat/shared/combat_icon_atlas.gd")
+## 卡面插画解析（卡种 ID → 贴图；与手牌区同一套归一索引）。
+const ArtResolver := preload("res://src/ui/combat/card_art_resolver.gd")
 
 ## 绑定位类型字面值（与 [code]BindingRecord.BindingSlot[/code] /
 ## [code]CharacterEquip.SLOT_*[/code] 同值——本模块只用来分左右两栏，不参与结算）。
@@ -76,6 +78,10 @@ static func draw_name_plate(p_host: Control, card_size: Vector2) -> void:
 ## 立绘 cover 裁切：按比例取一块覆盖矩形区域的源区域，纵向偏上（[param p_bias]）
 ## 让头肩落在中间，而不是把脚裁掉一半。
 const PORTRAIT_COVER_BIAS: float = 0.30
+## 槽位小图（L2，约 17×17px）的 cover 纵向偏置。[br]
+## [br][b]为什么偏上多一些[/b]：卡面插画是竖构图（法器居中偏上），槽位是[b]方形小窗[/b]
+## ——按 0.30 裁会取到画面中段（常常只是背景），偏到 0.15 才落在器物本体上。
+const SLOT_ART_COVER_BIAS: float = 0.15
 
 
 static func _item_cover(p_host: Control, p_tex: Texture2D, p_rect: Rect2,
@@ -204,14 +210,21 @@ static func side_slot_rect(p_host: Control, p_left_side: bool,
 	return Rect2(x, y, Style.ICON_SIZE, Style.ICON_SIZE)
 
 
-## L2 侧栏图标绘制（同图集合批——左功法/右法宝竖排）。[br]
-## [br][b]背板整栏一条[/b]：半透明底衬按当前图标数定高——空侧栏不画底衬。
+## L2 侧栏图标绘制（左功法/右法宝竖排）。[br]
+## [br][b]每一格画它自己那张卡[/b]（老板 2026-11-30：「不要用同一个占位图片」）
+## ——六个槽位此前全画同一个 [code]GONGFA[/code] / [code]FABAO[/code] 图标，
+## 玩家看不出这一格装的是什么。卡种 ID → 插画走 [CardArtResolver]（与手牌同一套
+## 归一索引），按方形 cover 裁进槽位；查不到图的格子退回占位图标（降级不抛错）。[br]
+## [br][b]背板整栏一条[/b]：半透明底衬按当前图标数定高——空侧栏不画底衬。[br]
+## [br][b]取图在写入时做[/b]（[method resolve_slot_arts]）：绘制期首次 [code]load()[/code]
+## 的贴图要等本帧之后才上传，那一格会一直画成空白。
 static func draw_side_icons(p_host: Control, left_side: bool) -> void:
 	var count: int = p_host.gongfa_count if left_side else p_host.fabao_count
 	var icon_id: int = Icons.IconId.GONGFA if left_side else Icons.IconId.FABAO
 	var atlas: Texture2D = Icons.get_atlas()
 	var backing_region: Rect2 = Icons.get_region(Icons.IconId.BACKING)
 	var icon_region: Rect2 = Icons.get_region(icon_id)
+	var arts: Array = p_host.call(&"slot_card_arts", left_side)
 	# 0 件时也留出 SIDE_MIN_SLOTS 格空槽：以前只有 count>0 才画，玩家
 	# 看到的是一张没有功法/法宝栏的卡（老板 2026-11-28 的反馈）。
 	var slot_count: int = maxi(count, Style.SIDE_MIN_SLOTS)
@@ -224,10 +237,34 @@ static func draw_side_icons(p_host: Control, left_side: bool) -> void:
 	for i: int in slot_count:
 		var slot: Rect2 = side_slot_rect(p_host, left_side, i)
 		if i < count:
-			p_host.draw_texture_rect_region(atlas, slot, icon_region)
+			var art: Variant = arts[i] if i < arts.size() else null
+			if art is Texture2D:
+				_item_cover(p_host, art as Texture2D, slot, SLOT_ART_COVER_BIAS)
+			else:
+				# 这一格有卡但取不到插画（新卡还没入库）——退回占位图标，
+				# 而不是画成空槽：空槽的含义是「这里没装东西」。
+				p_host.draw_texture_rect_region(atlas, slot, icon_region)
 		else:
 			# 空槽分两种：还在本境界上限内的画虚边（可装），超出的置灰（不可用）—— 老板 2026-11-30
 			# 「改成展示 3 个栏位，不可用的栏位置灰」。
 			var usable: bool = i < int(p_host.get(&"gongfa_limit" if left_side else &"fabao_limit"))
 			p_host.draw_rect(slot, Style.EMPTY_SLOT_COLOR if usable else Style.LOCKED_SLOT_COLOR, false, 1.0)
+
+
+## 卡种 ID 表 → 插画表（与输入等长同序；查不到图的格子为 [code]null[/code]）。[br]
+## [br][b]为什么解析与绘制分家[/b]：绘制期首次 [code]load()[/code] 的贴图要等本帧之后
+## 才上传——在 [method draw_side_icons] 里现查，那一格会一直画成空白，直到下一次重绘
+## 才出现（同 [code]HandCard.set_card_data[/code] 的取舍）。[br]
+## [br][b]空卡种返回 null[/b]（不是查一遍再失败）：卡种为空时解析器也会返回 null，
+## 但这里提前挡住能省掉一次字典查询——六个槽位每帧都问一次是没必要的。[br]
+## [br][b]返回类型是 [code]Array[Texture2D][/code] 而不是裸 [code]Array[/code][/b]：
+## 宿主把它直接存进类型化字段，裸数组会抛
+## 「Trying to assign an array of type Array to a variable of type Array[Texture2D]」
+## ——写入被拒的那一帧，六个槽位全都退回占位图标。
+static func resolve_slot_arts(p_kinds: Array) -> Array[Texture2D]:
+	var arts: Array[Texture2D] = []
+	for raw: Variant in p_kinds:
+		var kind: StringName = StringName(str(raw))
+		arts.append(ArtResolver.texture_for(kind) if kind != &"" else null)
+	return arts
 

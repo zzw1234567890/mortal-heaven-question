@@ -43,6 +43,22 @@ var atk_value: int = 0
 ## 功法/法宝图标显示数（L2——绑定数据经 [method set_bindings] 从
 ## BindingManager 零分配查询结果写入）。
 var gongfa_count: int = 0
+## L2 每一格[b]是哪张卡[/b]（按槽序的卡种 ID——与 [member gongfa_count] 同一次
+## 查询写入）。[br]
+## [br][b]为什么要卡种 ID 而不是数数[/b]：六个槽位此前全画同一个占位图标，
+## 玩家看不出「这一格装的是哪张」（老板 2026-11-30：「不要用同一个占位图片」）。
+## 卡种 ID 是美术键（[code]artifact_ji_chu_fa_qi[/code]），卡实例 ID 每张不同，
+## 当不了键。[br]
+## [br][b]空数组 = 画占位图标[/b]：老调用方（只给计数不给卡种）与测试桩不必改，
+## 取不到卡种时退回既有图标 —— 降级不抛错。
+var gongfa_card_kinds: Array[StringName] = []
+var fabao_card_kinds: Array[StringName] = []
+## 每一格的插画（与 [member gongfa_card_kinds] 等长、同序；[code]null[/code] 表示
+## 这张卡没有图，卡面退回占位图标）。[br]
+## [br][b]为什么在写入时解析而不是绘制时[/b]：绘制期首次 [code]load()[/code] 的贴图
+## 要等本帧之后才上传，那一格会一直画成空白（同 [code]HandCard[/code] 的取舍）。
+var gongfa_slot_arts: Array[Texture2D] = []
+var fabao_slot_arts: Array[Texture2D] = []
 ## 本境界的功法/法宝位上限（超出部分在卡面置灰；默认 3 = 化神档）。
 var gongfa_limit: int = 3
 var fabao_limit: int = 3
@@ -183,6 +199,47 @@ func set_bindings(p_gongfa: int, p_fabao: int) -> void:
 	_refresh()
 
 
+## 设置每一格装的是哪张卡（按槽序的卡种 ID——卡面据此画各自的插画）。[br]
+## [br][b]与 [method set_bindings] 的关系[/b]：计数与卡种是同一次查询的两面，
+## 但入口分开——老调用方（只给计数）与测试桩不必为了「画得出图」而先会取卡种；
+## 只给计数时本数组为空，卡面退回占位图标（降级不抛错）。[br]
+## [br][b]超出上限的尾巴直接截掉[/b]：计数已被 [method set_bindings] 钳到
+## [constant SIDE_ICON_LIMIT]，数组不截会让「第 4 格」的图没有落点可画。[br]
+## [param p_gongfa] / [param p_fabao]: 各侧卡种 ID（按槽序，第 0 项是最上一格）。
+func set_binding_cards(p_gongfa: Array, p_fabao: Array) -> void:
+	gongfa_card_kinds = _clamp_kinds(p_gongfa)
+	fabao_card_kinds = _clamp_kinds(p_fabao)
+	gongfa_slot_arts = Painter.resolve_slot_arts(gongfa_card_kinds)
+	fabao_slot_arts = Painter.resolve_slot_arts(fabao_card_kinds)
+	_refresh()
+
+
+## 某一侧每一格的卡种 ID（画不画得出图由画笔判断——空串表示「这一格不知道是哪张」）。[br]
+## [br][b]短于计数时用空串补齐[/b]：调用方只说「有一格」却没说「是哪张」时，
+## 画笔照样画那一格（占位图标），不会因为数组短了而整格消失。
+func slot_card_kinds(p_left_side: bool) -> Array:
+	var kinds: Array = gongfa_card_kinds if p_left_side else fabao_card_kinds
+	var count: int = gongfa_count if p_left_side else fabao_count
+	if kinds.size() >= count:
+		return kinds
+	var padded: Array = kinds.duplicate()
+	while padded.size() < count:
+		padded.append(&"")
+	return padded
+
+
+## 某一侧每一格的插画（与 [method slot_card_kinds] 等长同序；[code]null[/code] = 没图）。
+func slot_card_arts(p_left_side: bool) -> Array:
+	var arts: Array = gongfa_slot_arts if p_left_side else fabao_slot_arts
+	var count: int = gongfa_count if p_left_side else fabao_count
+	if arts.size() >= count:
+		return arts
+	var padded: Array = arts.duplicate()
+	while padded.size() < count:
+		padded.append(null)
+	return padded
+
+
 ## 卡内局部坐标命中的[b]已占[/b]槽位图标——[code]{slot_type, slot_index}[/code]；
 ## 未命中返回空字典。[br]
 ## [br][b]为什么只认已占的格[/b]：空槽上没有东西可拖——把一格空位判成可拖，
@@ -289,6 +346,16 @@ func get_hp_display_ratio_for_test() -> float:
 
 
 ## === 内部 ====================================================================
+
+## 卡种数组的类型化 + 截断（超上限的尾巴没有落点可画，留着只会让画笔越界）。
+func _clamp_kinds(p_kinds: Array) -> Array[StringName]:
+	var out: Array[StringName] = []
+	for raw: Variant in p_kinds:
+		if out.size() >= SIDE_ICON_LIMIT:
+			break
+		out.append(StringName(str(raw)))
+	return out
+
 
 ## HP 显示比例 Tween 插值回调。
 func _set_hp_display_ratio(value: float) -> void:

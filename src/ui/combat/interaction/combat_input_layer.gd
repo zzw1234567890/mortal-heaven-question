@@ -41,6 +41,8 @@ const EquipGestureScript := preload(
 const PlayResultScript := preload("res://src/feature/combat/combat_play_result.gd")
 ## 手牌弧形规则（借它算「可用底边」＝底栏上沿，用于底栏避让）。
 const ArcRules := preload("res://src/ui/combat/shared/hand_arc_rules.gd")
+## 悬停调度（抬手牌 + 收放浮窗——与出牌手势是两件事，故单独成层）。
+const HoverScript := preload("res://src/ui/combat/interaction/combat_hover_controller.gd")
 ## 阶段常量（出牌阶段——手势准入判据）。
 const PLAY_PHASE: int = 2
 
@@ -84,6 +86,8 @@ var _hint_printer: Callable = Callable()
 var _enabled: bool = true
 ## 装佩 / 卸下的手势与结算转发（拖拽那条绑定路走它；本层只做事件归一）。
 var _equip_gesture: RefCounted = EquipGestureScript.new()
+## 悬停调度层（抬手牌 + 收放浮窗；未接浮窗时仍会抬起手牌卡）。
+var _hover: RefCounted = null
 
 
 func _init() -> void:
@@ -94,6 +98,11 @@ func _init() -> void:
 	# [method setup] 里 [code]_layout[/code] 已就绪，但幽灵的父节点是本层自己，
 	# 与门面何时注入无关。
 	_visual.call(&"attach", self, null, null)
+	# 悬停调度同样在这里建（它只要宿主与状态机，门面在 [method setup] 里补）。
+	_hover = HoverScript.new(self, null, _gesture)
+	# 光标移出本层（顶栏 / 底栏 / 面板之上）时收掉浮窗——那些区域的鼠标事件不再
+	# 派发到这里，没有这一手浮窗会停在原位，压住它不该解释的东西。
+	mouse_exited.connect(_clear_tooltip)
 
 
 ## 注入门面与提示回调。[br]
@@ -113,6 +122,14 @@ func setup(p_layout: Variant, p_hint_printer: Callable = Callable()) -> void:
 			Callable(self, &"_on_equip_committed"), _hint_printer)
 	# 视觉层同样在注入后才认识门面与供给（它要问「这张卡能不能放这儿」「那个人在哪」）。
 	_visual.call(&"attach", self, p_layout, _provider)
+	# 悬停调度也只是在注入后才知道门面在哪（手牌抬起要问它手牌区）。
+	_hover = HoverScript.new(self, p_layout, _gesture)
+
+
+## 注入悬停浮窗与其取数层（装配侧建好后接上；两者都不注入时悬停仍会抬起手牌卡）。
+func set_tooltip(p_tooltip: Variant, p_hover_info: RefCounted = null) -> void:
+	if _hover != null:
+		_hover.call(&"set_tooltip", p_tooltip, p_hover_info)
 
 
 ## 注入装佩结算适配层（[code]CombatEquipBridge[/code] 或同形状桩）。[br]
@@ -120,11 +137,15 @@ func setup(p_layout: Variant, p_hint_printer: Callable = Callable()) -> void:
 ## 与 [method setup] 的战场门面不是同一批；生产由交互挂载模块在装配后接上，
 ## 旧测试桩不接也能跑（功法卡拖到友方退化为切施法者）。[br]
 ## [br][b]顺手转给数据供给[/b]：拖拽高亮要问「这张卡能不能装」，判据与释放同源
-## （[code]CombatPlayFlow.drop[/code] 也问它）。
+## （[code]CombatPlayFlow.drop[/code] 也问它）。[br]
+## [br][b]悬停调度也接这一份[/b]：槽位浮窗要按「第 N 格」反查绑定记录，
+## 用的正是同一个适配层（各建一个等于把三件依赖注入两次）。
 func set_equip_source(p_equip: Object) -> void:
 	_equip_gesture.call(&"set_equip_source", p_equip)
 	if _provider != null and (_provider as Object).has_method(&"set_equip_source"):
 		(_provider as Object).call(&"set_equip_source", p_equip)
+	if _hover != null:
+		_hover.call(&"set_equip", p_equip)
 
 
 ## 装佩 / 卸下真的生效了（手势模块的回调出口——转发成本层信号）。
@@ -138,6 +159,18 @@ func set_enabled(p_enabled: bool) -> void:
 	if not p_enabled:
 		_gesture.call(&"cancel")
 		_visual.call(&"end")
+		_clear_tooltip()
+
+
+## 收起悬停浮窗（光标离层 / 停用输入）。
+func _clear_tooltip() -> void:
+	if _hover != null:
+		_hover.call(&"clear")
+
+
+## 悬停调度层实例（测试与截图取证可直接驱动；[code]_init[/code] 后恒非空）。
+func get_hover() -> RefCounted:
+	return _hover
 
 
 ## 是否启用（测试探针）。
@@ -231,8 +264,11 @@ func _handle_motion(event: InputEventMouseMotion) -> void:
 			_follow_drag_visual(event.global_position)
 		return
 	# 没按下时顺带维护悬停态：手牌是叠着排的，悬停卡要抬起来并置顶，
-	# 否则被邻居遮住 1/3 的卡永远看不全（老板 2026-11-28 的诉求）。
-	_set_hovered(_card_at(event.global_position))
+	# 否则被邻居遮住 1/3 的卡永远看不全（老板 2026-11-28 的诉求）；
+	# 同时把命中结果交给悬停调度层决定浮窗说什么（那一组是独立的职责）。
+	var hit: Dictionary = hit_test(event.global_position)
+	if _hover != null:
+		_hover.call(&"update", hit, event.global_position)
 
 
 ## 起拖的视觉——来源是手牌还是角色身上的槽位格，两条取数链路不同。
@@ -258,16 +294,6 @@ func _follow_drag_visual(p_global_pos: Vector2) -> void:
 ## 「空槽位怎么算」都是那条绑定路的事，本层只把命中结果递过去。
 func _press_slot(p_slot: Variant, p_global_pos: Vector2) -> void:
 	_equip_gesture.call(&"press_slot", p_slot, p_global_pos, _gesture)
-
-
-## 把悬停的卡实例 ID 交给手牌区（-1 = 没有悬停）。
-func _set_hovered(p_card_instance_id: int) -> void:
-	if _layout == null or not _layout.has_method(&"hand_area"):
-		return
-	var hand: Variant = _layout.call(&"hand_area")
-	if hand == null or not (hand as Object).has_method(&"set_hovered_card"):
-		return
-	(hand as Object).call(&"set_hovered_card", p_card_instance_id)
 
 
 ## 释放——按状态机结果分流为点击或拖拽。[br]
