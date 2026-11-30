@@ -16,7 +16,6 @@ const BASE_CARD_WIDTH: float = 120.0
 const CARD_SCALE: float = 0.86
 const CARD_WIDTH: float = BASE_CARD_WIDTH * CARD_SCALE
 const BASE_CARD_HEIGHT: float = 168.0
-const CARD_HEIGHT: float = BASE_CARD_HEIGHT * CARD_SCALE
 ## L2 侧栏宽（px）。
 const SIDE_BAR_WIDTH: float = 28.0 * CARD_SCALE
 ## L2 图标尺寸（20×20px，间距 4px——UX 规格表）。
@@ -24,22 +23,62 @@ const ICON_SIZE: float = 20.0 * CARD_SCALE
 const ICON_GAP: float = 4.0 * CARD_SCALE
 ## L2 图标每侧上限（UX：功法/法宝各最多 3）。
 const SIDE_ICON_LIMIT: int = 3
-## L3 底部条高（px）。
-const BOTTOM_BAR_HEIGHT: float = 40.0 * CARD_SCALE
 ## L4 buff 图标上限（UX：最多 3-5——取 5 上限）。
 const BUFF_LIMIT: int = 5
 ## L4/L5 角标尺寸（R-02 corner_badge 20×20）。
 const BADGE_SIZE: float = 20.0 * CARD_SCALE
 
-## L3 底部条内的几何：HP 条相对条顶的下移量 / 条高 / 文字基线偏移。
+## --- 文字行高（三段里的「名字」与「数值」两段都用它）---------------------------
+## [b]不乘 CARD_SCALE[/b]：字号由屏幕高度分档（[CombatUiFont.font_size_responsive]：
+## ≥1080 → 15pt / 720–1079 → 13pt），与卡的几何缩放无关——乘上去只会得到
+## 「几何小了、字没小」的错位。[br]
+## [br][b]22 是量出来的，不是拍的[/b]：Godot 缺省字体在 15pt 下行高 22px、
+## 13pt 行高 18px（`Font.get_height`）。取大者，任何档位都装得下，卡片也不会
+## 为小屏临时变矮。[br]
+## [br][b]为什么这两段必须写进布局[/b]：老板 2026-11-30 反馈「生命值 / 攻击力这行字
+## 快溢出卡牌下沿了」——此前数值行按「条顶 + 基线偏移」摆放，而条高只够装血条，
+## 文字自然探出卡外。
+const LABEL_HEIGHT: float = 22.0
+## L3 底部条内的几何：HP 条相对条顶的下移量 / 条高 / 数值行与血条的间隔 /
+## 数值行距卡底的内边距 / 数值行的水平内边距。[br]
+## [br][b]底条水平内边距比侧栏窄[/b]：侧栏图标止于卡上部（三格到 69px 上下），
+## 底部条整宽都空着——再留 28px 的侧栏宽会把数值行挤到 55px 里，长一点的
+## 「100/100 · 27」直接横向探出卡外。[br]
+## [br][b]底边距取 6 而不是更大[/b]：这是验收下限（任务书「底边距卡底 ≥ 6px」），
+## 直接把同一个数当唯一来源——绘制与断言读它，不会各写一份后漂移。
 const HP_TRACK_TOP: float = 6.0 * CARD_SCALE
 const HP_TRACK_HEIGHT: float = 8.0 * CARD_SCALE
-const STAT_LABEL_BASELINE: float = 22.0 * CARD_SCALE
-## 文字 Label 高度（R-02 §3 单 Label 合并——名与数值共用同一行高）。
-const LABEL_HEIGHT: float = 18.0 * CARD_SCALE
-## L5 名牌位置：移到 HP 条正上方——放顶部会压住立绘的头（120×168 的卡上
+const STAT_GAP: float = 2.0
+const STAT_BOTTOM_INSET: float = 6.0
+const STAT_SIDE_PADDING: float = 4.0
+
+## L3 底部条高——[b]自下而上反推[/b]，不再是一个手填的数：
+## 血条（条顶 + 下移 + 条高）→ 间隔 → 数值行 → 距卡底的内边距。[br]
+## [br]此前是 40×CARD_SCALE = 34.4，只装得下血条：15pt 的数值行（22px）
+## 放进去必然探出条外、进而探出卡外（见 [constant LABEL_HEIGHT] 的注记）。
+const BOTTOM_BAR_HEIGHT: float = HP_TRACK_TOP + HP_TRACK_HEIGHT + STAT_GAP \
+		+ LABEL_HEIGHT + STAT_BOTTOM_INSET
+
+## 名牌与数值行之间的最小间隔（px）——名牌底与底部条顶之间留一点，别贴死。
+const NAME_BAND_GAP: float = 4.0
+## L5 名牌位置：底部条正上方。名牌与数值行一样是「实字」的一段，占满一行高；
+## 三段（立绘 / 名牌 / 血条+数值）拼起来才是卡高。[br]
+## [br][b]为什么放底部而不是顶部[/b]：放顶部会压住立绘的头（120×168 的卡上
 ## 头顶只留得下 26px，人脸正好在那条带上）。
-const NAME_LABEL_TOP: float = CARD_HEIGHT - BOTTOM_BAR_HEIGHT - LABEL_HEIGHT - 4.0
+const NAME_LABEL_TOP: float = BASE_CARD_HEIGHT * CARD_SCALE - BOTTOM_BAR_HEIGHT \
+		- LABEL_HEIGHT - NAME_BAND_GAP
+
+## 立绘最小带宽（px）——三段之外的余量，低于它人脸就只剩一条。[br]
+## [br][b]卡高按「名字 + 数值 + 血条」三段的最小需求算，再与缩放基准取大者[/b]：
+## 三段是硬需求（少了哪一段都读不出来），而 168×0.86 是老板 2026-11-28 要的
+## 「大一点」的基准——取 max 让两者都不被牺牲。
+const PORTRAIT_MIN_HEIGHT: float = 72.0
+## 卡高——三段最小需求 vs 缩放基准，取大者（当前两者分别 140.04 / 144.48）。
+## [br][br][b]上限是排布给的[/b]：前排卡 100% + 后排卡 85% + 行距 16 必须塞进
+## [code]ALLY_AREA_HEIGHT_RATIO[/code] 的 290px（1080 档），即卡高 ≤ ~148；
+## 再高前后两排就会叠在一起。
+const CARD_HEIGHT: float = maxf(BASE_CARD_HEIGHT * CARD_SCALE,
+		PORTRAIT_MIN_HEIGHT + LABEL_HEIGHT + NAME_BAND_GAP + BOTTOM_BAR_HEIGHT)
 ## L4 角标外边距/间距（R-02 corner_badge）。
 const BADGE_INSET: float = 2.0 * CARD_SCALE
 const BADGE_GAP: float = 2.0 * CARD_SCALE
