@@ -125,6 +125,33 @@ func has_rearrange_active() -> bool:
 	return _rearrange_tween != null and _rearrange_tween.is_valid()
 
 
+## 某张手牌的中心（[b]本区局部坐标[/b]；卡不在手牌里 / 拿不到尺寸时返回
+## [constant Vector2.INF]）。[br]
+## [br][b]为什么中心要问这里而不是问卡节点[/b]：卡的 [member Control.position] 是
+## 左上角、且在重排 Tween 期间是[i]中间态[/i]；拖拽箭头的起点必须落在「这张牌
+## 该在的位置」上——那正是 [method _target_of] 算出来的弧形终位（几何真源
+## [code]HandArcRules.hand_card_position[/code]，返回的就是中心）。[br]
+## [br][b]为什么不是 [code]node.position + node.size * 0.5[/code][/b]：那等于把手牌
+## 几何在原地重算一遍——真源一改（比如弧形抬升调参）这里就悄悄漂了，而画面看起来
+## 只是「箭头起点偏了一点」。[br]
+## [br][param p_cards] 手牌快照（含 [code]card_instance_id[/code]）。[br]
+## [param p_card_instance_id] 要找的那张卡；[code]-1[/code] / 不在快照里 → 拿不到。
+func card_center_of(p_cards: Array, p_card_instance_id: int) -> Vector2:
+	if p_card_instance_id < 0 or _host == null or not is_instance_valid(_host):
+		return Vector2.INF
+	for i: int in range(p_cards.size()):
+		if not (p_cards[i] is Dictionary):
+			continue
+		if int((p_cards[i] as Dictionary).get("card_instance_id", -1)) \
+				!= p_card_instance_id:
+			continue
+		var pos: Dictionary = _target_of(i, p_cards.size())
+		if pos.is_empty():
+			return Vector2.INF
+		return Vector2(float(pos["x"]), float(pos["y"]))
+	return Vector2.INF
+
+
 ## 停止全部动画并清句柄（宿主退场 / 快照清空时调用）。
 func stop() -> void:
 	_kill_rearrange_tween()

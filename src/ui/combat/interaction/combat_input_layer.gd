@@ -274,11 +274,28 @@ func _handle_motion(event: InputEventMouseMotion) -> void:
 ## 起拖的视觉——来源是手牌还是角色身上的槽位格，两条取数链路不同。
 func _begin_drag_visual(p_global_pos: Vector2) -> void:
 	if int(_gesture.call(&"pressed_source")) == GestureScript.SOURCE_SLOT:
+		var slot: Dictionary = _gesture.call(&"pressed_slot")
+		# 箭头起点 = 那一格所在角色卡的中心（「从哪儿拎起来的」）。
+		# 拿不到（门面未接 [code]actor_card[/code] / 卡已释放）交给视觉层退成从指针起画。
 		_visual.call(&"begin_named",
-				_equip_gesture.call(&"slot_label", _gesture.call(&"pressed_slot")),
-				p_global_pos)
+				_equip_gesture.call(&"slot_label", slot),
+				p_global_pos, _actor_card_center(slot))
 		return
 	_visual.call(&"begin", int(_gesture.call(&"pressed_card_id")), p_global_pos)
+
+
+## 槽位所属角色卡的中心（全局坐标；拿不到返回 [constant Vector2.INF]）。[br]
+## [br][b]为什么问门面要卡节点再取矩形[/b]：角色卡的位置由舞台布局决定，输入层
+## 不该自己算一份；[code]actor_card[/code] 是既有门面口（槽位命中测试也走它）。
+func _actor_card_center(p_slot: Dictionary) -> Vector2:
+	var character_id: int = int(p_slot.get("character_id", -1))
+	if character_id < 0 or _layout == null \
+			or not _layout.has_method(&"actor_card"):
+		return Vector2.INF
+	var card: Variant = _layout.call(&"actor_card", character_id)
+	if card == null or not is_instance_valid(card) or not (card is Control):
+		return Vector2.INF
+	return (card as Control).get_global_rect().get_center()
 
 
 ## 拖拽中的视觉——槽位来源跟的是手牌区落点，手牌来源跟的是角色落点。

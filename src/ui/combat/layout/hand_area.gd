@@ -256,6 +256,23 @@ func get_card_count() -> int:
 	return _cards.size()
 
 
+## 某张手牌[b]中心[/b]的全局坐标（拖拽箭头起点用）。[br]
+## [br][b]几何一律问排位模块[/b]（[code]HandAreaLayout.card_center_of[/code] →
+## [code]HandArcRules.hand_card_position[/code]）——本方法只把自己这一层的全局
+## 变换套上去，与 [method hand_drop_rect] 同款做法：画布在拉伸模式下有缩放，
+## 只乘位置不乘变换会让箭头起点随分辨率漂。[br]
+## [br][b]拿不到时返回 [constant Vector2.INF][/b]（而非 [code]Vector2.ZERO[/code]）：
+## 原点是一个[i]看起来合理[/i]的坐标——箭头会从屏幕左上角指过来，而调用方无法
+## 分辨「真在原点」与「没拿到」。INF 让「拿不到」这条分支可判（调用方退成从指针起画）。
+func card_center_global(p_card_instance_id: int) -> Vector2:
+	if _layout == null:
+		return Vector2.INF
+	var local: Variant = _layout.call(&"card_center_of", _cards, p_card_instance_id)
+	if not (local is Vector2) or not (local as Vector2).is_finite():
+		return Vector2.INF
+	return get_global_transform_with_canvas() * (local as Vector2)
+
+
 ## 获取指定索引卡节点（测试断言用）。
 func get_card(index: int) -> HandCard:
 	if index < 0 or index >= _cards.size():
